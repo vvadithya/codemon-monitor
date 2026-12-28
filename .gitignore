@@ -1,9 +1,11 @@
-# Build outputs & packaged artifacts
-dist/
-*.exe
-*.zip
-*.tar.gz
+# Build outputs & packaged artifacts (track only release binaries in dist/)
 *.syso
+!dist/
+!dist/codemon-windows-amd64.exe
+!dist/codemon-darwin-arm64.zip
+!dist/codemon-darwin-amd64.zip
+!dist/codemon-linux-amd64.tar.gz
+!dist/codemon-review.exe
 
 # Contest secrets & recordings (NEVER commit!)
 .contest-key
