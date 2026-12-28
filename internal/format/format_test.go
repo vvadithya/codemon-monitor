@@ -268,3 +268,17 @@ func TestRuntimeKeyOverride(t *testing.T) {
 		t.Fatalf("expected valid audit with matching runtime key, got %+v", goodRes)
 	}
 }
+
+func TestClearRuntimeKey(t *testing.T) {
+	keyA := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	if err := SetRuntimeKey(keyA); err != nil {
+		t.Fatalf("SetRuntimeKey: %v", err)
+	}
+	ClearRuntimeKey()
+	runtimeKeyMu.RLock()
+	wiped := runtimeKey == nil
+	runtimeKeyMu.RUnlock()
+	if !wiped {
+		t.Fatalf("expected runtimeKey to be nil after ClearRuntimeKey")
+	}
+}

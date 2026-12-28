@@ -2,22 +2,28 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/subtle"
 	"embed"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/vvadithya/codemon-monitor/internal/format"
@@ -26,17 +32,25 @@ import (
 //go:embed web/admin.html
 var adminFS embed.FS
 
+const (
+	sessionCookieName = "codemon_admin_session"
+	idleTimeout       = 15 * time.Minute
+	maxFailedAttempts = 5
+	lockoutDuration   = 30 * time.Second
+	maxRequestBody    = 1 << 20 // 1 MiB
+)
+
 type scannedFile struct {
 	ID    int                 `json:"id"`
 	Audit *format.AuditResult `json:"audit"`
 }
 
 type scanSummary struct {
-	TotalFiles      int `json:"total_files"`
-	ChainValidCount int `json:"chain_valid_count"`
-	FlaggedCount    int `json:"flagged_count"`
-	LargePasteTotal int `json:"large_paste_total"`
-	IgnoredNonCDMN  int `json:"ignored_non_cdmn"`
+	TotalFiles      int   `json:"total_files"`
+	ChainValidCount int   `json:"chain_valid_count"`
+	FlaggedCount    int   `json:"flagged_count"`
+	LargePasteTotal int   `json:"large_paste_total"`
+	IgnoredNonCDMN  int   `json:"ignored_non_cdmn"`
 	TotalSizeBytes  int64 `json:"total_size_bytes"`
 }
 
@@ -73,18 +87,65 @@ type cachedInspection struct {
 }
 
 type adminState struct {
-	mu           sync.Mutex
-	folder       string
-	files        []scannedFile
-	summary      scanSummary
-	cache        map[int]*cachedInspection
-	currentKeyID string
+	mu                sync.Mutex
+	folder            string
+	files             []scannedFile
+	summary           scanSummary
+	cache             map[int]*cachedInspection
+	unlocked          bool
+	lastActivity      time.Time
+	failedKeyAttempts int
+	lockoutUntil      time.Time
 }
 
 func newAdminState() *adminState {
 	return &adminState{
-		cache: make(map[int]*cachedInspection),
+		cache:        make(map[int]*cachedInspection),
+		lastActivity: time.Now(),
 	}
+}
+
+func (s *adminState) touch() {
+	s.mu.Lock()
+	s.lastActivity = time.Now()
+	s.mu.Unlock()
+}
+
+// LockAndWipe zeroes the in-memory contest key and drops all cached frames/JPEGs/audit rows.
+func (s *adminState) LockAndWipe() {
+	format.ClearRuntimeKey()
+	s.mu.Lock()
+	for _, ins := range s.cache {
+		for _, jb := range ins.jpegs {
+			for i := range jb {
+				jb[i] = 0
+			}
+		}
+		ins.jpegs = nil
+		ins.Frames = nil
+		ins.Events = nil
+	}
+	s.cache = make(map[int]*cachedInspection)
+	s.files = nil
+	s.summary = scanSummary{}
+	s.folder = ""
+	s.unlocked = false
+	s.mu.Unlock()
+}
+
+func randTokenHex(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := io.ReadFull(rand.Reader, b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+func constTimeEq(a, b string) bool {
+	if len(a) == 0 || len(a) != len(b) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
 func main() {
@@ -109,12 +170,75 @@ func main() {
 	}
 }
 
+func setSecurityHeaders(w http.ResponseWriter) {
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate, private")
+	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+}
+
 func runAdminServer(initialFolder, autoSelectFile string) error {
 	htmlBytes, err := adminFS.ReadFile("web/admin.html")
 	if err != nil {
 		return err
 	}
+
+	bootstrapToken, err := randTokenHex(32)
+	if err != nil {
+		return err
+	}
+	sessionToken, err := randTokenHex(32)
+	if err != nil {
+		return err
+	}
+	csrfToken, err := randTokenHex(32)
+	if err != nil {
+		return err
+	}
+
+	var bootstrapMu sync.Mutex
+	bootstrapUsed := false
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	expectedHost := ln.Addr().String()
+	expectedOrigin := "http://" + expectedHost
+	launchURL := expectedOrigin + "/?token=" + bootstrapToken
+
 	state := newAdminState()
+
+	// Idle auto-lock goroutine: wipes runtime key & cached student frames after 15m inactivity.
+	stopIdle := make(chan struct{})
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-stopIdle:
+				return
+			case <-t.C:
+				state.mu.Lock()
+				shouldLock := state.unlocked && time.Since(state.lastActivity) > idleTimeout
+				state.mu.Unlock()
+				if shouldLock {
+					fmt.Println("Idle timeout reached (15m) — locking Admin Console and wiping RAM.")
+					state.LockAndWipe()
+				}
+			}
+		}
+	}()
+
+	hasValidSession := func(r *http.Request) bool {
+		c, err := r.Cookie(sessionCookieName)
+		if err != nil {
+			return false
+		}
+		return constTimeEq(c.Value, sessionToken)
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -122,12 +246,63 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 			http.NotFound(w, r)
 			return
 		}
+		if tok := r.URL.Query().Get("token"); tok != "" {
+			bootstrapMu.Lock()
+			ok := !bootstrapUsed && constTimeEq(tok, bootstrapToken)
+			if ok {
+				bootstrapUsed = true
+			}
+			bootstrapMu.Unlock()
+			if !ok {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`<!doctype html><html><body style="font-family:system-ui;background:#0f172a;color:#e2e8f0;padding:40px"><h2>Unauthorized</h2><p>This one-time launch token is invalid or already used. Open the launch URL printed in the CodeMon Admin console.</p></body></html>`))
+				return
+			}
+			http.SetCookie(w, &http.Cookie{
+				Name:     sessionCookieName,
+				Value:    sessionToken,
+				Path:     "/",
+				HttpOnly: true,
+				SameSite: http.SameSiteStrictMode,
+			})
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if !hasValidSession(r) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`<!doctype html><html><body style="font-family:system-ui;background:#0f172a;color:#e2e8f0;padding:40px"><h2>Unauthorized</h2><p>Please launch CodeMon Admin using the one-time URL printed in the console window.</p></body></html>`))
+			return
+		}
+		state.touch()
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(htmlBytes)
 	})
 
-	mux.HandleFunc("/api/config", func(w http.ResponseWriter, r *http.Request) {
+	requireAuthAPI := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !hasValidSession(r) {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized session. Reopen the launch URL from the console."})
+				return
+			}
+			if r.Method == http.MethodPost {
+				if orig := r.Header.Get("Origin"); orig != "" && orig != expectedOrigin {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Invalid Origin header."})
+					return
+				}
+				if !constTimeEq(r.Header.Get("X-CSRF-Token"), csrfToken) {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Invalid or missing CSRF token."})
+					return
+				}
+				r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
+			}
+			state.touch()
+			next(w, r)
+		}
+	}
+
+	mux.HandleFunc("/api/config", requireAuthAPI(func(w http.ResponseWriter, r *http.Request) {
 		defDir := initialFolder
 		if defDir == "" {
 			if home, err := os.UserHomeDir(); err == nil && home != "" {
@@ -139,15 +314,30 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 				}
 			}
 		}
+		state.mu.Lock()
+		unlocked := state.unlocked
+		state.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"has_embedded_key": format.HasEmbeddedKey(),
 			"default_folder":   defDir,
 			"auto_select_file": autoSelectFile,
 			"os":               runtime.GOOS,
+			"csrf_token":       csrfToken,
+			"idle_timeout_min": int(idleTimeout.Minutes()),
+			"unlocked":         unlocked,
 		})
-	})
+	}))
 
-	mux.HandleFunc("/api/pick-folder", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/lock", requireAuthAPI(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+			return
+		}
+		state.LockAndWipe()
+		writeJSON(w, http.StatusOK, map[string]any{"locked": true})
+	}))
+
+	mux.HandleFunc("/api/pick-folder", requireAuthAPI(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
 			return
@@ -158,13 +348,27 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"path": picked})
-	})
+	}))
 
-	mux.HandleFunc("/api/scan", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/scan", requireAuthAPI(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
 			return
 		}
+
+		// Brute-force lockout check.
+		state.mu.Lock()
+		if time.Now().Before(state.lockoutUntil) {
+			wait := int(time.Until(state.lockoutUntil).Seconds()) + 1
+			state.mu.Unlock()
+			w.Header().Set("Retry-After", strconv.Itoa(wait))
+			writeJSON(w, http.StatusTooManyRequests, map[string]any{
+				"error": fmt.Sprintf("Too many wrong key attempts. Locked for %d second(s).", wait),
+			})
+			return
+		}
+		state.mu.Unlock()
+
 		var req struct {
 			Folder     string `json:"folder"`
 			ContestKey string `json:"contest_key"`
@@ -198,8 +402,8 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 			return
 		}
 
-		// If every .cdmn file failed AES-GCM decryption on the very first frame (seq 0),
-		// reject cleanly so the UI stays on the setup screen with a clear message.
+		// If every .cdmn file failed AES-GCM decryption on frame 0 (seq 0),
+		// count a failed key attempt and return 401 (or 429 after 5 consecutive failures).
 		if summary.TotalFiles > 0 && summary.ChainValidCount == 0 {
 			allDecryptFailed := true
 			for _, sf := range files {
@@ -209,8 +413,25 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 				}
 			}
 			if allDecryptFailed {
+				format.ClearRuntimeKey()
+				state.mu.Lock()
+				state.failedKeyAttempts++
+				attempts := state.failedKeyAttempts
+				if attempts >= maxFailedAttempts {
+					state.lockoutUntil = time.Now().Add(lockoutDuration)
+					state.failedKeyAttempts = 0
+					wait := int(lockoutDuration.Seconds())
+					state.mu.Unlock()
+					w.Header().Set("Retry-After", strconv.Itoa(wait))
+					writeJSON(w, http.StatusUnauthorized, map[string]any{
+						"error": fmt.Sprintf("Wrong Contest Key (%d/%d attempts). Console rate-limited for %d seconds.", attempts, maxFailedAttempts, wait),
+					})
+					return
+				}
+				rem := maxFailedAttempts - attempts
+				state.mu.Unlock()
 				writeJSON(w, http.StatusUnauthorized, map[string]any{
-					"error": fmt.Sprintf("Wrong Contest Key — none of the %d .cdmn file(s) in this folder could be decrypted. Double-check your 64-character hex .contest-key.", summary.TotalFiles),
+					"error": fmt.Sprintf("Wrong Contest Key — none of the %d .cdmn file(s) could be decrypted (%d attempt(s) left before 30s cooldown).", summary.TotalFiles, rem),
 				})
 				return
 			}
@@ -221,7 +442,10 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 		state.files = files
 		state.summary = summary
 		state.cache = make(map[int]*cachedInspection)
-		state.currentKeyID = req.ContestKey
+		state.unlocked = true
+		state.failedKeyAttempts = 0
+		state.lockoutUntil = time.Time{}
+		state.lastActivity = time.Now()
 		state.mu.Unlock()
 
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -229,9 +453,9 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 			"summary": summary,
 			"files":   files,
 		})
-	})
+	}))
 
-	mux.HandleFunc("/api/export.csv", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/export.csv", requireAuthAPI(func(w http.ResponseWriter, r *http.Request) {
 		state.mu.Lock()
 		files := make([]scannedFile, len(state.files))
 		copy(files, state.files)
@@ -253,10 +477,10 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 		for _, sf := range files {
 			res := sf.Audit
 			_ = cw.Write([]string{
-				res.Filename,
-				res.RollNumber,
-				res.Name,
-				res.CFHandle,
+				sanitizeCSVCell(res.Filename),
+				sanitizeCSVCell(res.RollNumber),
+				sanitizeCSVCell(res.Name),
+				sanitizeCSVCell(res.CFHandle),
 				strconv.FormatBool(res.FilenameMatches),
 				strconv.FormatBool(res.ChainValid),
 				strconv.FormatBool(res.Sealed),
@@ -270,17 +494,17 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 				strconv.Itoa(res.LargeClipboardCount),
 				strconv.Itoa(res.TotalClipboardEvents),
 				fmt.Sprintf("%.2f", float64(res.FileSizeBytes)/(1024*1024)),
-				strings.Join(res.TopApps, " | "),
-				strings.Join(res.Flags, "; "),
+				sanitizeCSVCell(strings.Join(res.TopApps, " | ")),
+				sanitizeCSVCell(strings.Join(res.Flags, "; ")),
 			})
 		}
 		cw.Flush()
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="audit_report.csv"`)
 		_, _ = w.Write(buf.Bytes())
-	})
+	}))
 
-	mux.HandleFunc("/api/inspect/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/inspect/", requireAuthAPI(func(w http.ResponseWriter, r *http.Request) {
 		idStr := strings.TrimPrefix(r.URL.Path, "/api/inspect/")
 		id, err := strconv.Atoi(idStr)
 		if err != nil {
@@ -298,9 +522,9 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 			"frames": ins.Frames,
 			"events": ins.Events,
 		})
-	})
+	}))
 
-	mux.HandleFunc("/api/frame/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/frame/", requireAuthAPI(func(w http.ResponseWriter, r *http.Request) {
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/frame/"), "/")
 		if len(parts) != 2 {
 			http.NotFound(w, r)
@@ -318,32 +542,68 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 			return
 		}
 		w.Header().Set("Content-Type", "image/jpeg")
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		// Keep decrypted screenshots out of disk caches.
 		_, _ = w.Write(ins.jpegs[jIdx])
+	}))
+
+	// Outer middleware: strict Host check (anti-DNS-rebinding) + OWASP security headers.
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setSecurityHeaders(w)
+		if r.Host != expectedHost {
+			http.Error(w, "Forbidden: invalid Host header", http.StatusForbidden)
+			return
+		}
+		mux.ServeHTTP(w, r)
 	})
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return err
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
-	url := fmt.Sprintf("http://%s", ln.Addr().String())
-	fmt.Println("==========================================")
-	fmt.Println("  CodeMon Admin Console is running")
-	fmt.Printf("  UI URL: %s\n", url)
-	fmt.Println("  Press Ctrl+C (or close this window) to stop.")
-	fmt.Println("==========================================")
+
+	// Wipe RAM on Ctrl+C / SIGTERM.
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sigCh
+		close(stopIdle)
+		state.LockAndWipe()
+		_ = srv.Close()
+		os.Exit(0)
+	}()
+
+	fmt.Println("============================================================")
+	fmt.Println("  CodeMon Admin Console (Hardened Local Session)")
+	fmt.Printf("  Launch URL: %s\n", launchURL)
+	fmt.Println("  Security: One-time token | HttpOnly+Strict | CSRF | CSP")
+	fmt.Println("            5-attempt rate limit | 15m idle auto-lock")
+	fmt.Println("  Press Ctrl+C (or close this window) to lock & wipe RAM.")
+	fmt.Println("============================================================")
 
 	if os.Getenv("CODEMON_NO_BROWSER") == "" {
 		go func() {
 			time.Sleep(250 * time.Millisecond)
-			openBrowser(url)
+			openBrowser(launchURL)
 		}()
 	}
-	return http.Serve(ln, mux)
+	err = srv.Serve(ln)
+	close(stopIdle)
+	state.LockAndWipe()
+	if err == http.ErrServerClosed {
+		return nil
+	}
+	return err
 }
 
 func (s *adminState) loadInspection(id int) (*cachedInspection, error) {
 	s.mu.Lock()
+	if !s.unlocked {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("console is locked; re-enter Contest Key")
+	}
 	if ins, ok := s.cache[id]; ok {
 		s.mu.Unlock()
 		return ins, nil
@@ -361,13 +621,31 @@ func (s *adminState) loadInspection(id int) (*cachedInspection, error) {
 	}
 
 	s.mu.Lock()
-	// Keep cache bounded (~6 recently viewed files) so RAM stays light.
 	if len(s.cache) >= 6 {
+		for _, old := range s.cache {
+			for _, jb := range old.jpegs {
+				for i := range jb {
+					jb[i] = 0
+				}
+			}
+		}
 		s.cache = make(map[int]*cachedInspection)
 	}
 	s.cache[id] = ins
 	s.mu.Unlock()
 	return ins, nil
+}
+
+// sanitizeCSVCell defends against CSV formula injection (Excel / Google Sheets).
+func sanitizeCSVCell(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	return s
 }
 
 func scanFolder(dir string) ([]scannedFile, scanSummary, error) {
@@ -557,7 +835,10 @@ func runCLIAudit(dir string) error {
 		fmt.Printf("%-32s %-11s %-6s %7.1f %5.1f%% %-8d %s\n",
 			shortFile, res.RollNumber, chainStr, res.DurationSec/60.0, res.BlankPct, res.LargeClipboardCount, strings.Join(res.Flags, "; "))
 		_ = cw.Write([]string{
-			res.Filename, res.RollNumber, res.Name, res.CFHandle,
+			sanitizeCSVCell(res.Filename),
+			sanitizeCSVCell(res.RollNumber),
+			sanitizeCSVCell(res.Name),
+			sanitizeCSVCell(res.CFHandle),
 			strconv.FormatBool(res.FilenameMatches), strconv.FormatBool(res.ChainValid),
 			strconv.FormatBool(res.Sealed), strconv.FormatBool(res.UncleanShutdown),
 			fmt.Sprintf("%.2f", res.DurationSec/60.0), fmt.Sprintf("%.1f", res.MaxGapSec),
@@ -565,7 +846,8 @@ func runCLIAudit(dir string) error {
 			strconv.Itoa(res.TotalScreenshots), fmt.Sprintf("%.1f", res.BlankPct),
 			strconv.Itoa(res.LargeClipboardCount), strconv.Itoa(res.TotalClipboardEvents),
 			fmt.Sprintf("%.2f", float64(res.FileSizeBytes)/(1024*1024)),
-			strings.Join(res.TopApps, " | "), strings.Join(res.Flags, "; "),
+			sanitizeCSVCell(strings.Join(res.TopApps, " | ")),
+			sanitizeCSVCell(strings.Join(res.Flags, "; ")),
 		})
 	}
 	cw.Flush()
@@ -599,7 +881,6 @@ func pickFolderDialog() (string, error) {
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
 }

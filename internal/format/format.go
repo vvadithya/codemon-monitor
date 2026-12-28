@@ -77,6 +77,16 @@ func SetRuntimeKey(hexKey string) error {
 	return nil
 }
 
+// ClearRuntimeKey overwrites the in-memory runtime key bytes with zeroes and drops the reference.
+func ClearRuntimeKey() {
+	runtimeKeyMu.Lock()
+	defer runtimeKeyMu.Unlock()
+	for i := range runtimeKey {
+		runtimeKey[i] = 0
+	}
+	runtimeKey = nil
+}
+
 // HasEmbeddedKey reports whether a contest key was injected at compile time.
 func HasEmbeddedKey() bool {
 	return secretKeyHex != ""

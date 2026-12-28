@@ -102,6 +102,17 @@ Double-click **`dist\codemon-admin.exe`** — your browser will open the **CodeM
    - **Events panel** — click any `LARGE_CLIPBOARD`, `CLIPBOARD`, `GAP`, or `RESUMED` event to jump to that exact frame and expand full copied/pasted text
    - **Processes & Audit panels** — inspect running processes and full cryptographic metadata
 
+### Admin Console Security
+
+`codemon-admin.exe` enforces local security hardening by default:
+
+- **One-time launch token + `HttpOnly; SameSite=Strict` session cookie:** only the browser launched via the console URL can access the UI/API (token is stripped from the URL bar after login).
+- **Anti-DNS-rebinding & CSRF protection:** strict `Host` header check, `Origin` check, and per-session `X-CSRF-Token` required on every `POST` request.
+- **OWASP response headers:** strict `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` (decrypted frames are never cached to disk).
+- **Brute-force rate limiting:** 5 consecutive wrong contest keys trigger a 30-second cooldown (`HTTP 429`).
+- **Idle auto-lock & memory wipe:** automatically wipes the in-memory contest key and cached frames after **15 minutes** of inactivity (or immediately via the **Lock & Wipe** button or `Ctrl+C`).
+- **CSV formula injection protection:** neutralizes exported cells starting with `=`, `+`, `-`, `@`, tab, or CR.
+
 ### Optional CLI Shortcuts
 
 ```powershell
