@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CodeMon Contest Monitor</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0f172a;
+    color: #e2e8f0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .card {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    width: 100%;
+    max-width: 560px;
+    padding: 28px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+  }
+  .marker-bar {
+    height: 10px;
+    border-radius: 6px;
+    margin-bottom: 18px;
+    background: linear-gradient(90deg, #ef4444, #f59e0b, #10b981, #3b82f6, #8b5cf6);
+  }
+  h1 { font-size: 22px; margin-bottom: 6px; color: #f8fafc; }
+  .sub { font-size: 13px; color: #94a3b8; margin-bottom: 20px; }
+  label { display: block; font-size: 13px; color: #cbd5e1; margin-bottom: 5px; font-weight: 600; }
+  input[type="text"] {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid #475569;
+    background: #0f172a;
+    color: #f8fafc;
+    font-size: 14px;
+    margin-bottom: 14px;
+    outline: none;
+  }
+  input[type="text"]:focus { border-color: #38bdf8; }
+  button {
+    width: 100%;
+    padding: 12px 16px;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: #2563eb; color: #fff; }
+  .btn-green { background: #16a34a; color: #fff; }
+  .btn-amber { background: #d97706; color: #fff; }
+  .btn-ghost { background: transparent; border: 1px solid #475569; color: #cbd5e1; margin-top: 12px; }
+  .alert {
+    padding: 12px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.45;
+    margin-bottom: 16px;
+  }
+  .alert-warn { background: #451a03; border: 1px solid #d97706; color: #fde68a; }
+  .alert-err { background: #450a0a; border: 1px solid #dc2626; color: #fecaca; }
+  .alert-ok { background: #052e16; border: 1px solid #16a34a; color: #bbf7d0; }
+  .preview-box {
+    margin: 14px 0;
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 10px;
+    text-align: center;
+  }
+  .preview-box img { max-width: 100%; border-radius: 6px; display: block; margin: 0 auto; }
+  .preview-meta { font-size: 12px; color: #94a3b8; margin-top: 8px; }
+  .timer {
+    font-size: 48px;
+    font-weight: 700;
+    text-align: center;
+    letter-spacing: 2px;
+    font-variant-numeric: tabular-nums;
+    margin: 16px 0 8px;
+    color: #f8fafc;
+  }
+  .badge {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+  }
+  .badge-rec { background: #14532d; color: #4ade80; }
+  .badge-done { background: #1e3a8a; color: #93c5fd; }
+  .stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 18px 0;
+  }
+  .stat {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 12px;
+  }
+  .stat-k { font-size: 11px; color: #94a3b8; text-transform: uppercase; }
+  .stat-v { font-size: 16px; font-weight: 700; margin-top: 4px; color: #f1f5f9; }
+  .path-box {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    word-break: break-all;
+    color: #bae6fd;
+    margin-top: 8px;
+  }
+  .hidden { display: none; }
+  .center { text-align: center; }
+  .step-sep { border-top: 1px solid #334155; margin: 20px 0 16px; padding-top: 16px; }
+  .mismatch { color: #fca5a5; font-size: 12px; margin-top: -10px; margin-bottom: 12px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="marker-bar" title="You should see this rainbow bar in your test screenshot preview below"></div>
+  <h1>CodeMon Contest Monitor</h1>
+  <div class="sub">Offline 140-minute screen &amp; metadata recorder. Keep this program running until the timer completes.</div>
+
+  <div id="diskWarn" class="alert alert-warn hidden"></div>
+  <div id="errBox" class="alert alert-err hidden"></div>
+
+  <!-- RESUME BANNER -->
+  <div id="resumeBanner" class="alert alert-warn hidden">
+    <strong>Unfinished recording detected!</strong><br>
+    If your computer crashed or lost power, click below to continue the same file seamlessly.<br>
+    <div id="resumeDetails" style="margin:6px 0 10px;"></div>
+    <button id="resumeBtn" class="btn-amber">Resume Previous Session</button>
+  </div>
+
+  <!-- SETUP VIEW -->
+  <div id="setupView">
+    <label for="nameInput">Full Name</label>
+    <input type="text" id="nameInput" placeholder="e.g. Aarav Sharma" autocomplete="off">
+
+    <label for="rollInput">Roll Number</label>
+    <input type="text" id="rollInput" placeholder="e.g. 22CS001" autocomplete="off">
+
+    <label for="confirmRollInput">Confirm Roll Number</label>
+    <input type="text" id="confirmRollInput" placeholder="Re-type your Roll Number" autocomplete="off">
+    <div id="rollMismatch" class="mismatch hidden">Roll numbers do not match.</div>
+
+    <label for="cfInput">Codeforces Handle</label>
+    <input type="text" id="cfInput" placeholder="e.g. tourist" autocomplete="off">
+
+    <div class="step-sep">
+      <button id="testBtn" class="btn-primary">Step 1: Test Screen Capture</button>
+      <div id="previewBox" class="preview-box hidden">
+        <img id="previewImg" alt="Screen preview">
+        <div id="previewMeta" class="preview-meta"></div>
+      </div>
+      <div id="previewHint" class="alert alert-warn hidden" style="margin-top:10px;"></div>
+    </div>
+
+    <button id="startBtn" class="btn-green" disabled>Step 2: Start 140-Minute Recording</button>
+  </div>
+
+  <!-- RECORDING VIEW -->
+  <div id="recordingView" class="hidden">
+    <div class="center">
+      <span class="badge badge-rec">● RECORDING</span>
+      <div id="timerText" class="timer">02:20:00</div>
+      <div style="font-size:13px;color:#94a3b8;" id="recIdentity"></div>
+    </div>
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-k">Frames Saved</div>
+        <div class="stat-v" id="statFrames">0</div>
+      </div>
+      <div class="stat">
+        <div class="stat-k">File Size</div>
+        <div class="stat-v" id="statSize">0.0 MB</div>
+      </div>
+    </div>
+    <div style="font-size:12px;color:#94a3b8;">Saving continuously to:</div>
+    <div class="path-box" id="recPath"></div>
+    <p style="font-size:12px;color:#94a3b8;margin-top:12px;">
+      You may close this browser tab — recording continues in the background. Do NOT close the terminal window.
+    </p>
+    <button id="stopBtn" class="btn-ghost">Stop &amp; Finalize Early</button>
+  </div>
+
+  <!-- COMPLETED VIEW -->
+  <div id="completedView" class="hidden">
+    <div class="center">
+      <span class="badge badge-done">✓ RECORDING COMPLETE</span>
+      <h2 style="margin:14px 0 8px;color:#4ade80;">Ready to Upload</h2>
+      <p style="font-size:13px;color:#cbd5e1;">Please upload the single file below to the contest Google Form.</p>
+    </div>
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-k">Total Records</div>
+        <div class="stat-v" id="doneFrames">0</div>
+      </div>
+      <div class="stat">
+        <div class="stat-k">Final Size</div>
+        <div class="stat-v" id="doneSize">0.0 MB</div>
+      </div>
+    </div>
+    <div style="font-size:12px;color:#94a3b8;">File to upload:</div>
+    <div class="path-box" id="donePath"></div>
+  </div>
+</div>
+
+<script>
+let previewOK = false;
+let currentUnfinished = null;
+
+function fmtTime(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return [h, m, s].map(v => String(v).padStart(2, "0")).join(":");
+}
+
+function fmtMB(bytes) {
+  return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+}
+
+function showError(msg) {
+  const el = document.getElementById("errBox");
+  if (!msg) { el.classList.add("hidden"); return; }
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+
+function updateStartEnabled() {
+  const name = document.getElementById("nameInput").value.trim();
+  const r1 = document.getElementById("rollInput").value.trim();
+  const r2 = document.getElementById("confirmRollInput").value.trim();
+  const cf = document.getElementById("cfInput").value.trim();
+  const mismatch = r2.length > 0 && r1.toLowerCase() !== r2.toLowerCase();
+  document.getElementById("rollMismatch").classList.toggle("hidden", !mismatch);
+  const ok = previewOK && name && r1 && r2 && !mismatch && cf;
+  document.getElementById("startBtn").disabled = !ok;
+}
+
+["nameInput","rollInput","confirmRollInput","cfInput"].forEach(id => {
+  document.getElementById(id).addEventListener("input", updateStartEnabled);
+});
+
+async function pollStatus() {
+  try {
+    const resp = await fetch("/api/status");
+    const st = await resp.json();
+
+    const diskWarn = document.getElementById("diskWarn");
+    if (st.low_disk_warning) {
+      diskWarn.textContent = "Low disk space warning: only " + st.free_disk_mb + " MB free. Please free at least 300 MB.";
+      diskWarn.classList.remove("hidden");
+    } else {
+      diskWarn.classList.add("hidden");
+    }
+
+    document.getElementById("setupView").classList.toggle("hidden", st.state !== "idle");
+    document.getElementById("recordingView").classList.toggle("hidden", st.state !== "recording");
+    document.getElementById("completedView").classList.toggle("hidden", st.state !== "completed");
+
+    const resumeBanner = document.getElementById("resumeBanner");
+    if (st.state === "idle" && st.unfinished) {
+      currentUnfinished = st.unfinished;
+      resumeBanner.classList.remove("hidden");
+      document.getElementById("resumeDetails").textContent =
+        st.unfinished.filename + " — " + st.unfinished.frame_count + " records saved, " +
+        fmtTime(st.unfinished.remaining_sec) + " remaining.";
+    } else {
+      currentUnfinished = null;
+      resumeBanner.classList.add("hidden");
+    }
+
+    if (st.state === "recording") {
+      document.getElementById("timerText").textContent = fmtTime(st.remaining_sec);
+      document.getElementById("recIdentity").textContent = st.roll_number + " • " + st.name + " (" + st.cf_handle + ")";
+      document.getElementById("statFrames").textContent = st.frame_count;
+      document.getElementById("statSize").textContent = fmtMB(st.file_size_bytes);
+      document.getElementById("recPath").textContent = st.output_path;
+      if (st.last_error) showError("Capture warning: " + st.last_error);
+    }
+
+    if (st.state === "completed") {
+      showError("");
+      document.getElementById("doneFrames").textContent = st.frame_count;
+      document.getElementById("doneSize").textContent = fmtMB(st.file_size_bytes);
+      document.getElementById("donePath").textContent = st.output_path;
+    }
+  } catch (e) {
+    // Ignore transient reload errors.
+  }
+}
+
+document.getElementById("testBtn").addEventListener("click", async () => {
+  showError("");
+  const btn = document.getElementById("testBtn");
+  btn.disabled = true;
+  btn.textContent = "Capturing preview...";
+  try {
+    const resp = await fetch("/api/selftest", { method: "POST" });
+    const data = await resp.json();
+    const box = document.getElementById("previewBox");
+    const hint = document.getElementById("previewHint");
+    if (data.preview_data_url) {
+      document.getElementById("previewImg").src = data.preview_data_url;
+      document.getElementById("previewMeta").textContent =
+        "Captured " + data.width + "x" + data.height + " (" + data.display_count + " display(s)) — verify you can see this window and the rainbow bar above.";
+      box.classList.remove("hidden");
+    }
+    if (data.ok) {
+      previewOK = true;
+      hint.classList.add("hidden");
+      btn.textContent = "✓ Screen Preview OK (Click to re-test)";
+    } else {
+      previewOK = false;
+      btn.textContent = "Retry Screen Capture Test";
+      hint.textContent = (data.error ? data.error + " — " : "Captured screen looks blank. ") + (data.hint || "");
+      hint.classList.remove("hidden");
+    }
+  } catch (e) {
+    showError("Self-test failed: " + e.message);
+  } finally {
+    btn.disabled = false;
+    updateStartEnabled();
+  }
+});
+
+document.getElementById("startBtn").addEventListener("click", async () => {
+  showError("");
+  const payload = {
+    name: document.getElementById("nameInput").value.trim(),
+    roll_number: document.getElementById("rollInput").value.trim(),
+    confirm_roll_number: document.getElementById("confirmRollInput").value.trim(),
+    cf_handle: document.getElementById("cfInput").value.trim()
+  };
+  const resp = await fetch("/api/start", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    showError(data.error || "Could not start recording.");
+    return;
+  }
+  pollStatus();
+});
+
+document.getElementById("resumeBtn").addEventListener("click", async () => {
+  if (!currentUnfinished) return;
+  showError("");
+  const resp = await fetch("/api/resume", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: currentUnfinished.path })
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    showError(data.error || "Could not resume session.");
+    return;
+  }
+  pollStatus();
+});
+
+document.getElementById("stopBtn").addEventListener("click", async () => {
+  if (!confirm("Are you sure you want to stop and finalize this recording early?")) return;
+  await fetch("/api/stop", { method: "POST" });
+  pollStatus();
+});
+
+pollStatus();
+setInterval(pollStatus, 1000);
+</script>
+</body>
+</html>

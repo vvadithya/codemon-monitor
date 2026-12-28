@@ -1,0 +1,88 @@
+# CodeMon Monitor (`codemon-monitor`)
+
+An offline, cross-platform proctoring and post-contest review suite built for 140-minute competitive programming contests on Codeforces (10 min pre-contest + 2 hr contest + 10 min post-contest).
+
+- **100% Offline:** No server, database, or live internet connection required during the contest.
+- **Zero Participant Dependencies:** Compiles to a single standalone Go executable for **Windows**, **macOS (Apple Silicon & Intel)**, and **Linux**.
+- **Tamper-Evident Custom Format (`.cdmn`):** Append-only, `fsync`'d every frame, encrypted with **AES-256-GCM** and linked by a **SHA-256 hash chain** with dual wall-clock + monotonic timestamps.
+- **Crash & Power-Loss Resilient:** If a laptop crashes or loses power, restarting automatically detects the unfinished `.cdmn` file and resumes seamlessly inside the **same file** until the original 140-minute deadline.
+- **Lightweight Storage:** Downscaled JPEG (`1280px` max width, quality `55`) of all monitors with idle-frame deduplication — typically **40–90 MB** for 140 minutes.
+- **Minimal Local Web GUI:** Simple browser-based UI with **Name**, **Roll Number (confirmed)**, **Codeforces Handle**, a mandatory **live screenshot preview test**, a `02:20:00` countdown timer, and strict **140-minute auto-stop**.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Participant["Participant Machine (Win / Mac / Linux)"]
+        UI["Local Web UI\n(127.0.0.1:port)"] --> REC["Recorder Engine\n(140m Auto-Stop + Resume)"]
+        CAP["OS Capture Layer\n(All Monitors, Window, Procs, Clipboard)"] --> REC
+        REC -->|"AES-256-GCM + SHA-256 Chain\nAppend + fsync every 5s"| FILE["ROLL_NAME_HANDLE.cdmn\n(~40-90 MB)"]
+    end
+    FILE -->|"Upload to Google Form"| ORG["Organizer PC"]
+    subgraph Organizer["Organizer Review (codemon-review)"]
+        ORG --> AUDIT["Batch Audit\n(audit_report.csv)"]
+        ORG --> VIEW["Local HTML Timeline Viewer\n(Scrubber + Clipboard + Events)"]
+    end
+```
+
+---
+
+## Documentation Guides
+
+| Guide | Audience |
+|---|---|
+| [Participant Guide — Windows](docs/PARTICIPANT_WINDOWS.md) | Students running Windows 10/11 |
+| [Participant Guide — macOS](docs/PARTICIPANT_MACOS.md) | Students running macOS (M1–M4 & Intel) |
+| [Participant Guide — Linux](docs/PARTICIPANT_LINUX.md) | Students running Linux (X11 & Wayland) |
+| [Organizer Guide](docs/ORGANIZER_GUIDE.md) | Contest organizers (building, Defender, Google Form, auditing, viewing) |
+| [`.cdmn` File Format Specification](docs/FILE_FORMAT.md) | Technical details on encryption, hash chain, clock skew, privacy, and crash resume |
+
+---
+
+## Quick Start (Organizers)
+
+### 1. Run Unit Tests
+```powershell
+go test -v ./...
+```
+
+### 2. Build All Cross-Platform Binaries
+```powershell
+.\scripts\build.ps1
+```
+This generates a private AES-256 key in `.contest-key` (gitignored — **do not share or commit it**) and outputs:
+- `dist/codemon-windows-amd64.exe`
+- `dist/codemon-darwin-arm64.zip` (Apple Silicon M1/M2/M3/M4, `+x` preserved)
+- `dist/codemon-darwin-amd64.zip` (Intel Mac, `+x` preserved)
+- `dist/codemon-linux-amd64.tar.gz` (Linux, `+x` preserved)
+- `dist/codemon-review.exe` (Organizer audit & timeline viewer tool)
+
+### 3. Review Contest Submissions
+```powershell
+# Audit every .cdmn file in a folder and generate audit_report.csv
+.\dist\codemon-review.exe audit C:\path\to\submissions
+
+# Open the interactive local timeline viewer for one participant
+.\dist\codemon-review.exe view C:\path\to\submissions\22CS001_Alice_alicecp.cdmn
+```
+
+---
+
+## Repository Layout
+
+```text
+cmd/
+  codemon/          Participant recorder binary + embedded local web UI + Windows PE metadata
+  codemon-review/   Organizer batch auditor + interactive HTML timeline viewer
+internal/
+  capture/          Pure-Go zero-CGO capture for Windows (Win32), macOS, and Linux
+  format/           AES-256-GCM + SHA-256 hash-chained .cdmn reader/writer/auditor + tests
+  lock/             Single-instance lock (prevents accidental double-launch)
+  recorder/         Capture loops, dedup, clipboard privacy rules, resume, 140m auto-stop
+scripts/
+  build.ps1         Cross-platform build script (embeds .contest-key & Windows PE metadata)
+  pack.go           Archive packager preserving Unix 0755 executable permissions
+docs/               Participant, organizer, and technical format documentation
+```

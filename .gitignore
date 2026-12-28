@@ -1,0 +1,19 @@
+# Build outputs & packaged artifacts
+dist/
+*.exe
+*.zip
+*.tar.gz
+*.syso
+
+# Contest secrets & recordings (NEVER commit!)
+.contest-key
+*.cdmn
+audit_report.csv
+*.lock
+codemon_recordings/
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
