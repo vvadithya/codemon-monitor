@@ -13,6 +13,7 @@ Make sure Go is installed, then from the repository root run:
 ```
 
 What this script does:
+
 1. Generates a fresh 32-byte (AES-256) contest encryption key in **`.contest-key`** *(if it does not already exist)*.
    - **CRITICAL:** Never commit `.contest-key` to GitHub and never share it with participants.
    - Keep a backup of `.contest-key` until contest judging is complete — **`codemon-review.exe` must be built with the exact same `.contest-key`** to decrypt participant submissions.
@@ -25,14 +26,28 @@ What this script does:
    - `dist/codemon-linux-amd64.tar.gz` *(Unix `0755` executable bit preserved)*
    - `dist/codemon-review.exe` *(organizer-only audit & viewer tool — do NOT distribute)*
 
+### Quick Local Test (60 seconds)
+
+To test the entire recording and auto-stop flow without waiting 140 minutes:
+
+```powershell
+$env:CODEMON_DURATION_SEC = "60"
+.\dist\codemon-windows-amd64.exe
+```
+
+After the 60-second recording finishes, audit and inspect it:
+
+```powershell
+.\dist\codemon-review.exe audit .\dist\codemon_recordings
+.\dist\codemon-review.exe view .\dist\codemon_recordings\<your_file>.cdmn
+```
+
 ---
 
 ## 2. Antivirus & Pre-Contest Testing (Do This Early!)
 
 1. **Test on Windows Defender + VirusTotal:** Scan `dist/codemon-windows-amd64.exe` on your PC and optionally upload to VirusTotal before sharing.
-2. **If Microsoft Defender flags it:** Submit the `.exe` immediately as a false positive to Microsoft Security Intelligence:
-   https://www.microsoft.com/en-us/wdsi/filesubmission
-   Select **"Software developer"**. Clean Go binaries are often cleared within 2–6 hours.
+2. **If Microsoft Defender flags it:** Submit the `.exe` immediately as a false positive to [Microsoft Security Intelligence](https://www.microsoft.com/en-us/wdsi/filesubmission) and select **"Software developer"**. Clean Go binaries are often cleared within 2–6 hours.
 3. **Recruit 1 macOS tester and 1 Linux tester:** Pure Go cross-compiles cleanly from Windows, **but compiled ≠ tested**. Have one teammate on a Mac (especially M1–M4 / Sequoia) and one on Linux (Ubuntu/Wayland) run a 2-minute dry run before the contest.
 4. **Mandatory participant dry run:** Ask all ~80 participants to run the app **1–2 hours (or the day) before the contest**, click **Step 1: Test Screen Capture**, and confirm their preview image is not blank.
 
@@ -40,9 +55,11 @@ What this script does:
 
 ## 3. Setting Up File Collection (Google Form)
 
+> [!WARNING]
 > **Do NOT use a shared editable Google Drive folder.** Participants could accidentally or intentionally delete/overwrite another student's submission or download a winner's file.
 
 Create a **Google Form** with:
+
 1. **Roll Number** (Short answer, required)
 2. **Full Name** (Short answer, required)
 3. **Codeforces Handle** (Short answer, required)
@@ -54,6 +71,7 @@ Create a **Google Form** with:
 5. Do **not** restrict file types strictly to PDF/images (Google Forms rejects unknown custom extensions like `.cdmn` if type restriction is enabled).
 
 Also send participants the matching guide:
+
 - [PARTICIPANT_WINDOWS.md](PARTICIPANT_WINDOWS.md)
 - [PARTICIPANT_MACOS.md](PARTICIPANT_MACOS.md)
 - [PARTICIPANT_LINUX.md](PARTICIPANT_LINUX.md)
@@ -75,10 +93,13 @@ Also send participants the matching guide:
 Download all uploaded `.cdmn` files into one folder (e.g., `C:\contest\submissions\`).
 
 ### Step A: Batch Audit All 80 Submissions
+
 ```powershell
 .\dist\codemon-review.exe audit C:\contest\submissions
 ```
+
 This checks every file in seconds, prints a summary table to the terminal, and saves **`C:\contest\submissions\audit_report.csv`** with:
+
 - Identity fields (`roll_number`, `name`, `cf_handle`) and `filename_match`
 - `chain_valid` (detects any byte tampering, deleted frames, or spliced files)
 - `sealed` & `unclean_shutdown` (distinguishes clean stop from sudden crash)
@@ -89,10 +110,13 @@ This checks every file in seconds, prints a summary table to the terminal, and s
 - `top_active_windows` & summary `flags`
 
 ### Step B: Inspect Winners & Flagged Participants
+
 ```powershell
 .\dist\codemon-review.exe view C:\contest\submissions\22CS001_Alice_alicecp.cdmn
 ```
+
 This opens an interactive local browser viewer streaming directly from the `.cdmn` file (no disk extraction):
+
 - Scrubbable timeline slider + `1x` / `5x` / `10x` / `20x` playback
 - **Jump to time (`HH:MM:SS`)** — match directly against Codeforces submission timestamps (e.g., jump to 2 minutes before an AC submission)
 - **Events panel** — click any `LARGE_CLIPBOARD`, `CLIPBOARD`, `GAP`, or `RESUMED` event to jump to that exact frame and inspect full copied/pasted text
@@ -101,6 +125,8 @@ This opens an interactive local browser viewer streaming directly from the `.cdm
 ---
 
 ## 6. Post-Contest Cleanup
+
 Once results are finalized and any dispute window closes:
+
 1. Delete all participant `.cdmn` files from Google Drive and local disks.
 2. Delete `.contest-key` if you will generate a fresh key for the next contest.

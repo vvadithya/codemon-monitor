@@ -2,30 +2,39 @@
 
 Follow these steps **at least 30 minutes before the contest** to confirm screenshot and clipboard capture work on your desktop environment (X11 or Wayland).
 
+> [!NOTE]
 > **Privacy Reminder:** Before starting the recording, please close personal tabs, chats, passwords, and notifications. Recordings are used strictly for contest integrity verification and deleted after final results are announced.
 
 ---
 
 ## 1. Install Screenshot & Clipboard Utilities (If Missing)
+
 The recorder is a standalone pure-Go binary, and relies on standard Linux desktop tools to capture the screen and clipboard.
 
 ### Ubuntu / Debian
+
 - **X11 session:**
+
   ```bash
   sudo apt update && sudo apt install -y scrot xclip xdotool
   ```
+
 - **Wayland session (Ubuntu 22.04+ / 24.04 default):**
+
   ```bash
   sudo apt update && sudo apt install -y gnome-screenshot wl-clipboard
   ```
+
   *(On Sway/Hyprland/wlroots compositors, install `grim` and `wl-clipboard` instead.)*
 
 ### Fedora
+
 ```bash
 sudo dnf install -y gnome-screenshot wl-clipboard scrot xclip xdotool
 ```
 
 ### Arch Linux
+
 ```bash
 # Wayland (wlroots):
 sudo pacman -S grim wl-clipboard
@@ -38,6 +47,7 @@ sudo pacman -S gnome-screenshot scrot xclip xdotool
 ---
 
 ## 2. Download, Extract & Run
+
 Download **`codemon-linux-amd64.tar.gz`** and extract it:
 
 ```bash
@@ -51,6 +61,7 @@ Your default browser should automatically open the **CodeMon Contest Monitor** p
 ---
 
 ## 3. Fill In Your Details & Verify the Preview
+
 1. Enter your **Full Name**, **Roll Number**, **Confirm Roll Number**, and **Codeforces Handle**.
 2. Click **"Step 1: Test Screen Capture"**.
 3. Verify the preview thumbnail shows **your actual desktop and the CodeMon rainbow bar** (not a black/blank screen).
@@ -61,6 +72,7 @@ Your default browser should automatically open the **CodeMon Contest Monitor** p
 ---
 
 ## 4. During & After the Contest
+
 - Click **"Step 2: Start 140-Minute Recording"** **10 minutes before the contest begins**.
 - Keep the terminal window open and your laptop connected to power (with at least **300 MB free disk space**).
 - **If it crashes or loses power:** Restart `./codemon-linux-amd64` and click **"Resume Previous Session"** on the yellow banner to continue the **same `.cdmn` file**.

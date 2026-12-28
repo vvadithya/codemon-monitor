@@ -11,20 +11,36 @@ An offline, cross-platform proctoring and post-contest review suite built for 14
 
 ---
 
+## Downloads / Prebuilt Binaries
+
+Download ready-to-run binaries from the [v1.0.0 GitHub Release](https://github.com/vvadithya/codemon-monitor/releases/tag/v1.0.0) or directly from [`dist/`](dist/):
+
+| Platform | File | Audience |
+|---|---|---|
+| Windows 10/11 (`amd64`) | `dist/codemon-windows-amd64.exe` | Participants |
+| macOS Apple Silicon (M1–M4) | `dist/codemon-darwin-arm64.zip` | Participants |
+| macOS Intel (`amd64`) | `dist/codemon-darwin-amd64.zip` | Participants |
+| Linux (`amd64`) | `dist/codemon-linux-amd64.tar.gz` | Participants |
+| Windows Audit & Viewer | `dist/codemon-review.exe` | Organizers only |
+
+---
+
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph Participant["Participant Machine (Win / Mac / Linux)"]
-        UI["Local Web UI\n(127.0.0.1:port)"] --> REC["Recorder Engine\n(140m Auto-Stop + Resume)"]
-        CAP["OS Capture Layer\n(All Monitors, Window, Procs, Clipboard)"] --> REC
-        REC -->|"AES-256-GCM + SHA-256 Chain\nAppend + fsync every 5s"| FILE["ROLL_NAME_HANDLE.cdmn\n(~40-90 MB)"]
+        UI["Local Web UI<br/>(127.0.0.1:port)"] --> REC["Recorder Engine<br/>(140m Auto-Stop + Resume)"]
+        CAP["OS Capture Layer<br/>(All Monitors, Window, Procs, Clipboard)"] --> REC
+        REC -->|"AES-256-GCM + SHA-256 Chain<br/>Append + fsync every 5s"| FILE["ROLL_NAME_HANDLE.cdmn<br/>(~40-90 MB)"]
     end
-    FILE -->|"Upload to Google Form"| ORG["Organizer PC"]
+
     subgraph Organizer["Organizer Review (codemon-review)"]
-        ORG --> AUDIT["Batch Audit\n(audit_report.csv)"]
-        ORG --> VIEW["Local HTML Timeline Viewer\n(Scrubber + Clipboard + Events)"]
+        ORG["Organizer PC"] --> AUDIT["Batch Audit<br/>(audit_report.csv)"]
+        ORG --> VIEW["Local HTML Timeline Viewer<br/>(Scrubber + Clipboard + Events)"]
     end
+
+    FILE -->|"Upload to Google Form"| ORG
 ```
 
 ---
@@ -44,15 +60,19 @@ flowchart LR
 ## Quick Start (Organizers)
 
 ### 1. Run Unit Tests
+
 ```powershell
 go test -v ./...
 ```
 
 ### 2. Build All Cross-Platform Binaries
+
 ```powershell
 .\scripts\build.ps1
 ```
+
 This generates a private AES-256 key in `.contest-key` (gitignored — **do not share or commit it**) and outputs:
+
 - `dist/codemon-windows-amd64.exe`
 - `dist/codemon-darwin-arm64.zip` (Apple Silicon M1/M2/M3/M4, `+x` preserved)
 - `dist/codemon-darwin-amd64.zip` (Intel Mac, `+x` preserved)
@@ -60,6 +80,7 @@ This generates a private AES-256 key in `.contest-key` (gitignored — **do not 
 - `dist/codemon-review.exe` (Organizer audit & timeline viewer tool)
 
 ### 3. Review Contest Submissions
+
 ```powershell
 # Audit every .cdmn file in a folder and generate audit_report.csv
 .\dist\codemon-review.exe audit C:\path\to\submissions
@@ -76,6 +97,8 @@ This generates a private AES-256 key in `.contest-key` (gitignored — **do not 
 cmd/
   codemon/          Participant recorder binary + embedded local web UI + Windows PE metadata
   codemon-review/   Organizer batch auditor + interactive HTML timeline viewer
+dist/               Prebuilt release binaries (Windows, macOS arm64/amd64, Linux, organizer tool)
+docs/               Participant, organizer, and technical format documentation
 internal/
   capture/          Pure-Go zero-CGO capture for Windows (Win32), macOS, and Linux
   format/           AES-256-GCM + SHA-256 hash-chained .cdmn reader/writer/auditor + tests
@@ -84,5 +107,4 @@ internal/
 scripts/
   build.ps1         Cross-platform build script (embeds .contest-key & Windows PE metadata)
   pack.go           Archive packager preserving Unix 0755 executable permissions
-docs/               Participant, organizer, and technical format documentation
 ```

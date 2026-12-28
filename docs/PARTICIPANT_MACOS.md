@@ -2,12 +2,15 @@
 
 Follow these steps **at least 30 minutes before the contest** to grant macOS Screen Recording permission and test the app.
 
+> [!NOTE]
 > **Privacy Reminder:** Before starting the recording, please close personal tabs, messages, passwords, and notifications. Recordings are used strictly for contest integrity verification and deleted after final results are announced.
 
 ---
 
 ## 1. Download the Right Version
+
 Check your Mac's chip via **Apple Menu → About This Mac**:
+
 - **M1 / M2 / M3 / M4 (Apple Silicon):** download **`codemon-darwin-arm64.zip`**
 - **Intel Mac:** download **`codemon-darwin-amd64.zip`**
 
@@ -16,9 +19,11 @@ Unzip the archive inside a dedicated folder (e.g., `~/codemon`). You will get a 
 ---
 
 ## 2. Bypass Gatekeeper (Unsigned App Warning)
+
 Because the binary is unsigned, macOS blocks it by default. Open **Terminal**, `cd` into the folder containing the extracted file, and run:
 
 ### Apple Silicon (M1 / M2 / M3 / M4)
+
 ```bash
 cd ~/Downloads   # adjust if you moved the file elsewhere
 xattr -cr ./codemon-darwin-arm64
@@ -27,6 +32,7 @@ chmod +x ./codemon-darwin-arm64
 ```
 
 ### Intel Mac
+
 ```bash
 cd ~/Downloads   # adjust if you moved the file elsewhere
 xattr -cr ./codemon-darwin-amd64
@@ -39,6 +45,8 @@ chmod +x ./codemon-darwin-amd64
 ---
 
 ## 3. Grant Screen Recording Permission (Required!)
+
+> [!IMPORTANT]
 > **Important Trap on macOS:** If Screen Recording permission is NOT enabled, macOS **does not show an error** — it silently captures **only your desktop wallpaper and menu bar**, hiding Chrome, VS Code, and all other apps.
 
 1. Open **System Settings → Privacy & Security → Screen & System Audio Recording**.
@@ -47,12 +55,15 @@ chmod +x ./codemon-darwin-amd64
 4. Run `./codemon-darwin-arm64` (or `amd64`) again.
 5. **macOS Sequoia (15+):** If a popup says *"…is requesting to bypass the private window picker and directly access your screen"*, click **"Allow"**.
 
+> [!NOTE]
 > **Only 1 Permission Needed:** This app uses `lsappinfo`, `ps`, and `pbpaste` for metadata and clipboard, so you do **not** need to grant Accessibility or Automation permissions.
 
 ---
 
 ## 4. Fill In Your Details & Verify the Preview
+
 When the browser opens the **CodeMon Contest Monitor** page:
+
 1. Enter your **Full Name**, **Roll Number**, **Confirm Roll Number**, and **Codeforces Handle**.
 2. Click **"Step 1: Test Screen Capture"**.
 3. **Look closely at the preview thumbnail:**
@@ -63,6 +74,7 @@ When the browser opens the **CodeMon Contest Monitor** page:
 ---
 
 ## 5. During & After the Contest
+
 - Click **"Step 2: Start 140-Minute Recording"** **10 minutes before the contest starts**.
 - Keep the Terminal window open (you may minimize it or close the browser tab).
 - Keep your Mac plugged in and prevent it from sleeping.

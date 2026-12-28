@@ -29,10 +29,12 @@ Immediately following offset 5 is a stream of length-prefixed encrypted frames:
 ## 2. Hash Chain Integrity
 
 Every JSON record carries:
+
 - `seq` (`uint64`): strictly increasing starting at `0`.
 - `prev_hash` (`string`): hex-encoded SHA-256 of the **entire preceding raw wire frame** (`4B length + 12B nonce + ciphertext + 16B tag`). Record `0` uses `"GENESIS"`.
 
 Because each frame hashes the exact encrypted bytes of the previous frame:
+
 - Modifying **any single bit** fails AES-GCM authentication and breaks the chain.
 - Deleting, reordering, or duplicating frames breaks `seq` continuity and `prev_hash`.
 - Splicing frames from two different participants' sessions breaks `prev_hash`.
@@ -42,6 +44,7 @@ Because each frame hashes the exact encrypted bytes of the previous frame:
 ## 3. Dual Timestamping & Clock-Skew Detection
 
 Every record includes:
+
 - `wall_utc_ms` (`int64`): system UTC wall clock in milliseconds.
 - `mono_ms` (`int64`): monotonic elapsed milliseconds since app start (or resume).
 
@@ -61,6 +64,7 @@ Within any continuous run (`mono_ms >= prev_mono_ms`), `codemon-review` compares
 | `SESSION_END` | On 140m auto-stop or early stop | `total_frames`, `reason` (`auto_stop_140m`, `manual_stop`) |
 
 ### Clipboard Privacy Safeguard
+
 - Full clipboard text (`clipboard_text`, capped at `64 KiB`) is stored **only** if the copied content is **multi-line** or **longer than 40 characters** (typical code snippets, prompts, or problem statements).
 - Short single-line copies (e.g., passwords, OTPs, short strings) store **only** their character length, line count, and SHA-256 hash.
 
@@ -69,6 +73,7 @@ Within any continuous run (`mono_ms >= prev_mono_ms`), `codemon-review` compares
 ## 5. Crash & Power-Loss Recovery
 
 If power cuts out mid-write:
+
 1. All frames written before the cut are already `fsync`'d and cryptographically intact.
 2. At most the single trailing in-progress frame at EOF is incomplete.
 3. On restart, `OpenForResume`:
