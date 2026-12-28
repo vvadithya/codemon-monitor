@@ -198,6 +198,24 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 			return
 		}
 
+		// If every .cdmn file failed AES-GCM decryption on the very first frame (seq 0),
+		// reject cleanly so the UI stays on the setup screen with a clear message.
+		if summary.TotalFiles > 0 && summary.ChainValidCount == 0 {
+			allDecryptFailed := true
+			for _, sf := range files {
+				if sf.Audit.ChainValid || !strings.Contains(sf.Audit.ChainError, "frame decryption/authentication failed at seq 0") {
+					allDecryptFailed = false
+					break
+				}
+			}
+			if allDecryptFailed {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{
+					"error": fmt.Sprintf("Wrong Contest Key — none of the %d .cdmn file(s) in this folder could be decrypted. Double-check your 64-character hex .contest-key.", summary.TotalFiles),
+				})
+				return
+			}
+		}
+
 		state.mu.Lock()
 		state.folder = folder
 		state.files = files
