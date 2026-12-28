@@ -5,8 +5,8 @@ An offline, cross-platform proctoring and post-contest review suite built for 14
 - **100% Offline:** No server, database, or live internet connection required during the contest.
 - **Zero Participant Dependencies:** Compiles to a single standalone Go executable for **Windows**, **macOS (Apple Silicon & Intel)**, and **Linux**.
 - **Tamper-Evident Custom Format (`.cdmn`):** Append-only, `fsync`'d every frame, encrypted with **AES-256-GCM** and linked by a **SHA-256 hash chain** with dual wall-clock + monotonic timestamps.
-- **Crash & Power-Loss Resilient:** If a laptop crashes or loses power, restarting automatically detects the unfinished `.cdmn` file and resumes seamlessly inside the **same file** until the original 140-minute deadline.
-- **Lightweight Storage:** Downscaled JPEG (`1280px` max width, quality `55`) of all monitors with idle-frame deduplication — typically **40–90 MB** for 140 minutes.
+- **Crash & Power-Loss Resilient:** If the console window is closed, the app crashes, or a laptop loses power, restarting automatically forces resuming the unfinished `.cdmn` file inside the **same file** until the original 140-minute deadline (no early-stop button, and two `.cdmn` files cannot be combined).
+- **Lightweight Storage:** Downscaled JPEG (`1280px` max width, quality `55`) of all monitors with idle-frame deduplication — typically **40–90 MB** for 140 minutes, saved directly to the participant's **`Downloads`** folder.
 - **Minimal Local Web GUI:** Simple browser-based UI with **Name**, **Roll Number (confirmed)**, **Codeforces Handle**, a mandatory **live screenshot preview test**, a `02:20:00` countdown timer, and strict **140-minute auto-stop**.
 
 ---

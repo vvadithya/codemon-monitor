@@ -27,9 +27,10 @@ var webFS embed.FS
 func main() {
 	capture.InitPlatform()
 	outDir := recorder.DefaultOutputDir()
+	lockDir := os.TempDir()
 
 	// Prevent accidental double-launching: open existing browser tab if already running.
-	if existingURL, alive := lock.CheckExisting(outDir); alive {
+	if existingURL, alive := lock.CheckExisting(lockDir); alive {
 		fmt.Printf("CodeMon Monitor is already running at %s\n", existingURL)
 		openBrowser(existingURL)
 		return
@@ -41,7 +42,7 @@ func main() {
 	}
 	url := fmt.Sprintf("http://%s", ln.Addr().String())
 
-	lck, err := lock.Acquire(outDir, url)
+	lck, err := lock.Acquire(lockDir, url)
 	if err != nil {
 		log.Printf("Warning: could not write lock file: %v", err)
 	}
@@ -139,18 +140,6 @@ func main() {
 			return
 		}
 		if err := rec.Resume(req.Path); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
-		}
-		writeJSON(w, http.StatusOK, rec.Status())
-	})
-
-	mux.HandleFunc("/api/stop", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
-			return
-		}
-		if err := rec.Stop("manual_stop"); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}

@@ -128,27 +128,28 @@ func (r *Recorder) OutputDir() string {
 	return r.outputDir
 }
 
-// DefaultOutputDir selects codemon_recordings next to the executable (or cwd fallback).
+// DefaultOutputDir selects the user's Downloads folder (falling back to home or cwd).
 func DefaultOutputDir() string {
-	base := "."
-	if exe, err := os.Executable(); err == nil {
-		base = filepath.Dir(exe)
-	}
-	dir := filepath.Join(base, "codemon_recordings")
-	if err := os.MkdirAll(dir, 0o755); err == nil {
-		testFile := filepath.Join(dir, ".write_test")
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		downloads := filepath.Join(home, "Downloads")
+		if err := os.MkdirAll(downloads, 0o755); err == nil {
+			testFile := filepath.Join(downloads, ".codemon_write_test")
+			if err := os.WriteFile(testFile, []byte("ok"), 0o600); err == nil {
+				_ = os.Remove(testFile)
+				return downloads
+			}
+		}
+		testFile := filepath.Join(home, ".codemon_write_test")
 		if err := os.WriteFile(testFile, []byte("ok"), 0o600); err == nil {
 			_ = os.Remove(testFile)
-			return dir
+			return home
 		}
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
-		return "codemon_recordings"
+		return "."
 	}
-	fallback := filepath.Join(cwd, "codemon_recordings")
-	_ = os.MkdirAll(fallback, 0o755)
-	return fallback
+	return cwd
 }
 
 // FindUnfinishedSession scans outputDir for the most recent unsealed .cdmn archive.
@@ -311,6 +312,9 @@ func (r *Recorder) Start(name, rollNumber, cfHandle string) error {
 	defer r.mu.Unlock()
 	if r.state == StateRecording {
 		return fmt.Errorf("recording is already in progress")
+	}
+	if r.FindUnfinishedSession() != nil {
+		return fmt.Errorf("an unfinished recording already exists; please resume it instead of starting a new file")
 	}
 	if err := os.MkdirAll(r.outputDir, 0o755); err != nil {
 		return err

@@ -64,7 +64,7 @@ chmod +x ./codemon-darwin-amd64
 
 When the browser opens the **CodeMon Contest Monitor** page:
 
-1. Enter your **Full Name**, **Roll Number**, **Confirm Roll Number**, and **Codeforces Handle**.
+1. Enter your **Full Name**, **Roll Number** *(e.g., `25CSAOA56`)*, **Confirm Roll Number**, and **Codeforces Handle**.
 2. Click **"Step 1: Test Screen Capture"**.
 3. **Look closely at the preview thumbnail:**
    - You **MUST** see the **rainbow color bar** and the **CodeMon browser window** inside the preview!
@@ -78,6 +78,6 @@ When the browser opens the **CodeMon Contest Monitor** page:
 - Click **"Step 2: Start 140-Minute Recording"** **10 minutes before the contest starts**.
 - Keep the Terminal window open (you may minimize it or close the browser tab).
 - Keep your Mac plugged in and prevent it from sleeping.
-- **If it crashes or loses power:** Restart the binary in Terminal and click **"Resume Previous Session"** on the yellow banner to continue the **same `.cdmn` file**.
-- **After 140 minutes:** The app automatically stops and seals the file inside `codemon_recordings/<ROLL>_<NAME>_<CF_HANDLE>.cdmn` (~40–90 MB).
+- **If Terminal is closed, it crashes, or your Mac loses power:** There is no early-stop button. Restart the binary in Terminal and it will force-open **"Unfinished recording detected!"** — click **"Resume Previous Session"** to continue the **same `.cdmn` file** until the original 140-minute deadline.
+- **After 140 minutes:** The app automatically stops and seals the file directly inside `~/Downloads/<ROLL>_<NAME>_<CF_HANDLE>.cdmn` (~40–90 MB).
 - Upload that single `.cdmn` file to the **official contest Google Form**. Do **not** rename, zip, or edit it.

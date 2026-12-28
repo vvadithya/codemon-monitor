@@ -62,7 +62,7 @@ Your default browser should automatically open the **CodeMon Contest Monitor** p
 
 ## 3. Fill In Your Details & Verify the Preview
 
-1. Enter your **Full Name**, **Roll Number**, **Confirm Roll Number**, and **Codeforces Handle**.
+1. Enter your **Full Name**, **Roll Number** *(e.g., `25CSAOA56`)*, **Confirm Roll Number**, and **Codeforces Handle**.
 2. Click **"Step 1: Test Screen Capture"**.
 3. Verify the preview thumbnail shows **your actual desktop and the CodeMon rainbow bar** (not a black/blank screen).
    - If Wayland shows a permission dialog or fails to capture, ensure `gnome-screenshot` (GNOME), `spectacle` (KDE), or `grim` (wlroots) is installed.
@@ -75,6 +75,6 @@ Your default browser should automatically open the **CodeMon Contest Monitor** p
 
 - Click **"Step 2: Start 140-Minute Recording"** **10 minutes before the contest begins**.
 - Keep the terminal window open and your laptop connected to power (with at least **300 MB free disk space**).
-- **If it crashes or loses power:** Restart `./codemon-linux-amd64` and click **"Resume Previous Session"** on the yellow banner to continue the **same `.cdmn` file**.
-- **After 140 minutes:** The app automatically stops and seals the file inside `codemon_recordings/<ROLL>_<NAME>_<CF_HANDLE>.cdmn` (~40–90 MB).
+- **If the terminal is closed, it crashes, or your laptop loses power:** There is no early-stop button. Restart `./codemon-linux-amd64` and it will force-open **"Unfinished recording detected!"** — click **"Resume Previous Session"** to continue the **same `.cdmn` file** until the original 140-minute deadline.
+- **After 140 minutes:** The app automatically stops and seals the file directly inside `~/Downloads/<ROLL>_<NAME>_<CF_HANDLE>.cdmn` (~40–90 MB).
 - Upload that single `.cdmn` file to the **official contest Google Form**. Do **not** rename, zip, or edit it.

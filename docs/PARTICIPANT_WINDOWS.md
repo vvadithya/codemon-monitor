@@ -11,7 +11,7 @@ Follow these steps **at least 30 minutes before the contest** to make sure every
 
 Download **`codemon-windows-amd64.exe`** from the link shared by the organizers and place it in its own empty folder (for example, `Desktop\codemon\`).
 
-Your recording will be saved automatically inside a **`codemon_recordings`** subfolder right next to the `.exe`.
+Your recording will be saved automatically directly inside your **`Downloads`** folder.
 
 ---
 
@@ -39,7 +39,7 @@ A small console window will open and your default web browser will automatically
 
 1. Enter your:
    - **Full Name**
-   - **Roll Number**
+   - **Roll Number** *(e.g., `25CSAOA56`)*
    - **Confirm Roll Number** *(must match exactly — double-check for typos!)*
    - **Codeforces Handle**
 2. Click **"Step 1: Test Screen Capture"**.
@@ -59,14 +59,14 @@ A small console window will open and your default web browser will automatically
 - Keep your laptop **plugged into power** and make sure you have at least **300 MB of free disk space**.
 - Avoid putting your PC to Sleep or Hibernate during the contest.
 
-### What if the app crashes or my laptop loses power?
+### What if the console window is closed, the app crashes, or my laptop loses power?
 
-Every 5-second frame is saved immediately to disk — **you will not lose earlier data**.
+Every 5-second frame is saved immediately to disk — **you will not lose earlier data**. There is no early-stop button, and the app enforces resuming your existing file so you cannot accidentally create a second recording.
 
-1. Turn your laptop back on and launch **`codemon-windows-amd64.exe`** again.
-2. A yellow banner **"Unfinished recording detected!"** will appear automatically.
+1. Turn your laptop back on (if needed) and launch **`codemon-windows-amd64.exe`** again.
+2. You will automatically see the **"Unfinished recording detected!"** screen (new-session setup is locked).
 3. Click **"Resume Previous Session"**.
-4. It continues recording into the **same `.cdmn` file** and still stops at your original 140-minute deadline.
+4. It continues recording into the **same `.cdmn` file** and auto-stops at your original 140-minute deadline.
 
 ---
 
@@ -76,7 +76,7 @@ Every 5-second frame is saved immediately to disk — **you will not lose earlie
 - You will see **"Recording Complete — Ready to Upload"** along with the exact filename and folder path:
 
   ```text
-  codemon_recordings\<ROLL>_<NAME>_<CF_HANDLE>.cdmn
+  Downloads\<ROLL>_<NAME>_<CF_HANDLE>.cdmn
   ```
 
 - Expected file size: roughly **40–90 MB**.

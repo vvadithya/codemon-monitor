@@ -145,6 +145,9 @@ function togglePlay() {
   document.getElementById("playBtn").textContent = playing ? "Pause" : "Play";
   if (timer) { clearInterval(timer); timer = null; }
   if (playing) {
+    if (DATA && DATA.frames.length && curIdx >= DATA.frames.length - 1) {
+      showFrame(0);
+    }
     const speed = Number(document.getElementById("speedSel").value);
     const intervalMs = Math.max(80, Math.floor(1000 / speed));
     timer = setInterval(() => {

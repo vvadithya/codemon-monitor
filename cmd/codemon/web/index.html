@@ -143,7 +143,7 @@
   <!-- RESUME BANNER -->
   <div id="resumeBanner" class="alert alert-warn hidden">
     <strong>Unfinished recording detected!</strong><br>
-    If your computer crashed or lost power, click below to continue the same file seamlessly.<br>
+    If the console/terminal window was closed, the app crashed, or your PC lost power, you must resume your existing <code>.cdmn</code> file rather than starting a new one.<br>
     <div id="resumeDetails" style="margin:6px 0 10px;"></div>
     <button id="resumeBtn" class="btn-amber">Resume Previous Session</button>
   </div>
@@ -154,7 +154,7 @@
     <input type="text" id="nameInput" placeholder="e.g. Aarav Sharma" autocomplete="off">
 
     <label for="rollInput">Roll Number</label>
-    <input type="text" id="rollInput" placeholder="e.g. 22CS001" autocomplete="off">
+    <input type="text" id="rollInput" placeholder="e.g. 25CSAOA56" autocomplete="off">
 
     <label for="confirmRollInput">Confirm Roll Number</label>
     <input type="text" id="confirmRollInput" placeholder="Re-type your Roll Number" autocomplete="off">
@@ -195,9 +195,8 @@
     <div style="font-size:12px;color:#94a3b8;">Saving continuously to:</div>
     <div class="path-box" id="recPath"></div>
     <p style="font-size:12px;color:#94a3b8;margin-top:12px;">
-      You may close this browser tab — recording continues in the background. Do NOT close the terminal window.
+      You may close this browser tab — recording continues in the background. Do NOT close the console/terminal window. If closed accidentally, simply reopen the app to resume this exact file. Recording auto-stops and seals at 00:00:00.
     </p>
-    <button id="stopBtn" class="btn-ghost">Stop &amp; Finalize Early</button>
   </div>
 
   <!-- COMPLETED VIEW -->
@@ -273,12 +272,13 @@ async function pollStatus() {
       diskWarn.classList.add("hidden");
     }
 
-    document.getElementById("setupView").classList.toggle("hidden", st.state !== "idle");
+    const hasUnfinished = st.state === "idle" && !!st.unfinished;
+    document.getElementById("setupView").classList.toggle("hidden", st.state !== "idle" || hasUnfinished);
     document.getElementById("recordingView").classList.toggle("hidden", st.state !== "recording");
     document.getElementById("completedView").classList.toggle("hidden", st.state !== "completed");
 
     const resumeBanner = document.getElementById("resumeBanner");
-    if (st.state === "idle" && st.unfinished) {
+    if (hasUnfinished) {
       currentUnfinished = st.unfinished;
       resumeBanner.classList.remove("hidden");
       document.getElementById("resumeDetails").textContent =
@@ -377,12 +377,6 @@ document.getElementById("resumeBtn").addEventListener("click", async () => {
     showError(data.error || "Could not resume session.");
     return;
   }
-  pollStatus();
-});
-
-document.getElementById("stopBtn").addEventListener("click", async () => {
-  if (!confirm("Are you sure you want to stop and finalize this recording early?")) return;
-  await fetch("/api/stop", { method: "POST" });
   pollStatus();
 });
 

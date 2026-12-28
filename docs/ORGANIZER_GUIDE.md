@@ -35,11 +35,11 @@ $env:CODEMON_DURATION_SEC = "60"
 .\dist\codemon-windows-amd64.exe
 ```
 
-After the 60-second recording finishes, audit and inspect it:
+After the 60-second recording finishes (saved to your `Downloads` folder), audit and inspect it:
 
 ```powershell
-.\dist\codemon-review.exe audit .\dist\codemon_recordings
-.\dist\codemon-review.exe view .\dist\codemon_recordings\<your_file>.cdmn
+.\dist\codemon-review.exe audit $env:USERPROFILE\Downloads
+.\dist\codemon-review.exe view $env:USERPROFILE\Downloads\<your_file>.cdmn
 ```
 
 ---
@@ -84,6 +84,7 @@ Also send participants the matching guide:
 - Announce **start time**: launch and click Start **10 minutes before the Codeforces round begins** (auto-stop triggers after 140 minutes = 10 min pre + 120 min contest + 10 min post).
 - Announce **upload deadline**: upload the `.cdmn` file promptly after the timer completes.
 - Announce **non-software checks**: screen recording cannot see phones or second laptops. State upfront that top winners may be asked for a **brief 2-minute code walkthrough** explaining their solution, alongside Codeforces plagiarism checks.
+- **Accidental close / no early stop:** There is no "Stop Early" button — recordings strictly auto-stop and seal after 140 minutes. If a participant accidentally closes the terminal/console window, reopening the app locks out starting a new session and forces them to **Resume** the exact same `.cdmn` file. Because each `.cdmn` file is hash-chained with a unique `session_id` and AES-256-GCM authentication, two separate `.cdmn` files cannot be spliced/combined without breaking verification in `codemon-review`.
 - **Wrong roll number typos:** If a student accidentally enters a typo in their roll number, they do **not** need to restart — match them via their **Name + Codeforces Handle** embedded inside the file header and their Google Form submission.
 
 ---
