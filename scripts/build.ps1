@@ -59,9 +59,9 @@ try {
     & go build -trimpath -ldflags $ldflags -o dist/codemon-windows-amd64.exe ./cmd/codemon
     if ($LASTEXITCODE -ne 0) { throw "windows/amd64 build failed" }
 
-    Write-Host "Building dist/codemon-admin.exe ..." -ForegroundColor Cyan
+    Write-Host "Building dist/codemon-admin.exe (no key baked in)..." -ForegroundColor Cyan
     $env:GOOS = "windows"; $env:GOARCH = "amd64"
-    & go build -trimpath -ldflags $ldflags -o dist/codemon-admin.exe ./cmd/codemon-review
+    & go build -trimpath -ldflags "-s -w" -o dist/codemon-admin.exe ./cmd/codemon-review
     if ($LASTEXITCODE -ne 0) { throw "codemon-admin build failed" }
 
     # Remove .syso after Windows builds (optional cleanup).

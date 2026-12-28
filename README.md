@@ -83,7 +83,7 @@ This generates a private AES-256 key in `.contest-key` (gitignored — **do not 
 
 Double-click **`dist/codemon-admin.exe`** to open the single-page Admin Console in your browser:
 
-1. Enter the **64-character hex Contest Key** from `.contest-key` (or leave blank if using the binary built with the same key).
+1. Enter the **64-character hex Contest Key** from `.contest-key` *(required — `codemon-admin.exe` has no key baked in)*.
 2. Click **Browse…** to select the folder containing `.cdmn` files (any non-`.cdmn` files are ignored automatically).
 3. Click **Scan & Analyze Folder**, filter/sort flagged submissions, export CSV, and click **Inspect →** on any row to open the interactive timeline player on the same page.
 

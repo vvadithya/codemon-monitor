@@ -183,6 +183,10 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("Folder not found: %s", folder)})
 			return
 		}
+		if !format.HasEmbeddedKey() && strings.TrimSpace(req.ContestKey) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Contest Key is required. Paste the 64-character hex key from your .contest-key file."})
+			return
+		}
 		if err := format.SetRuntimeKey(req.ContestKey); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 			return

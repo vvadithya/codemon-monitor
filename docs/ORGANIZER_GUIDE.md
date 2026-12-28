@@ -35,7 +35,7 @@ $env:CODEMON_DURATION_SEC = "60"
 .\dist\codemon-windows-amd64.exe
 ```
 
-After the 60-second recording finishes (saved to your `Downloads` folder), double-click **`dist\codemon-admin.exe`**, enter your `.contest-key` (or leave blank if built with the same key), pick your `Downloads` folder, and click **Scan & Analyze Folder**.
+After the 60-second recording finishes (saved to your `Downloads` folder), double-click **`dist\codemon-admin.exe`**, paste your `.contest-key`, pick your `Downloads` folder, and click **Scan & Analyze Folder**.
 
 ---
 
@@ -92,7 +92,7 @@ Download all uploaded `.cdmn` files into one folder (e.g., `C:\contest\submissio
 
 Double-click **`dist\codemon-admin.exe`** — your browser will open the **CodeMon Admin** console automatically:
 
-1. **Enter Contest Key:** Paste the 64-character hex key from your contest's `.contest-key` file (if you built `codemon-admin.exe` with that exact `.contest-key`, you can also leave it blank to use the built-in key).
+1. **Enter Contest Key:** Paste the 64-character hex key from your contest's `.contest-key` file *(required — `codemon-admin.exe` has **no** contest key baked in)*.
 2. **Choose Submissions Folder:** Click **Browse…** to pick the folder containing `.cdmn` files (or paste the folder path directly).
 3. **Scan & Analyze Folder:** View KPI cards (`Submissions`, `Chain Valid`, `Flagged`, `Large Pastes`), search by roll/name/handle, filter by chip (`All`, `Flagged`, `Broken Chain`, `Resumed`, `Large Pastes`), sort columns, and click **Export CSV** to download `audit_report.csv`.
 4. **Inspect Any Submission Inline:** Click **Inspect →** on any row to open the interactive timeline player on the **same page** (with **← Back** and **‹ Prev / Next ›** buttons):

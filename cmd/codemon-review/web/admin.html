@@ -479,6 +479,9 @@ async function loadConfig() {
   if (cfg.default_folder) document.getElementById("folderInput").value = cfg.default_folder;
   if (cfg.has_embedded_key) {
     document.getElementById("keyHint").textContent = "Leave blank to use this binary's built-in contest key, or paste a different 64-character hex key.";
+  } else {
+    document.getElementById("keyInput").placeholder = "Required: 64-character hex contest key";
+    document.getElementById("keyHint").innerHTML = "Required — no key is baked into <code>codemon-admin.exe</code>. Paste the 64-character hex key from your contest's <code>.contest-key</code> file.";
   }
 }
 
