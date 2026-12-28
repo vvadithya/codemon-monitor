@@ -16,7 +16,7 @@ What this script does:
 
 1. Generates a fresh 32-byte (AES-256) contest encryption key in **`.contest-key`** *(if it does not already exist)*.
    - **CRITICAL:** Never commit `.contest-key` to GitHub and never share it with participants.
-   - Keep a backup of `.contest-key` until contest judging is complete — **`codemon-review.exe` must be built with the exact same `.contest-key`** to decrypt participant submissions.
+   - Keep a backup of `.contest-key` until contest judging is complete — enter this 64-character hex key inside **`codemon-admin.exe`** (or keep it on the build machine when building `codemon-admin.exe`) to decrypt participant submissions.
    - To rotate to a brand-new key for a future contest, run `.\scripts\build.ps1 -NewKey`.
 2. Embeds clean Windows PE metadata (`cmd/codemon/winres/winres.json`) using `go-winres` to reduce Microsoft Defender false-positive heuristics.
 3. Cross-compiles pure-Go (`CGO_ENABLED=0`) standalone binaries into `dist/`:
@@ -24,7 +24,7 @@ What this script does:
    - `dist/codemon-darwin-arm64.zip` *(Unix `0755` executable bit preserved)*
    - `dist/codemon-darwin-amd64.zip` *(Unix `0755` executable bit preserved)*
    - `dist/codemon-linux-amd64.tar.gz` *(Unix `0755` executable bit preserved)*
-   - `dist/codemon-review.exe` *(organizer-only audit & viewer tool — do NOT distribute)*
+   - `dist/codemon-admin.exe` *(organizer-only single-page Admin Web UI — do NOT distribute)*
 
 ### Quick Local Test (60 seconds)
 
@@ -35,12 +35,7 @@ $env:CODEMON_DURATION_SEC = "60"
 .\dist\codemon-windows-amd64.exe
 ```
 
-After the 60-second recording finishes (saved to your `Downloads` folder), audit and inspect it:
-
-```powershell
-.\dist\codemon-review.exe audit $env:USERPROFILE\Downloads
-.\dist\codemon-review.exe view $env:USERPROFILE\Downloads\<your_file>.cdmn
-```
+After the 60-second recording finishes (saved to your `Downloads` folder), double-click **`dist\codemon-admin.exe`**, enter your `.contest-key` (or leave blank if built with the same key), pick your `Downloads` folder, and click **Scan & Analyze Folder**.
 
 ---
 
@@ -89,39 +84,33 @@ Also send participants the matching guide:
 
 ---
 
-## 5. Post-Contest Review (`codemon-review.exe`)
+## 5. Post-Contest Review (`codemon-admin.exe`)
 
-Download all uploaded `.cdmn` files into one folder (e.g., `C:\contest\submissions\`).
+Download all uploaded `.cdmn` files into one folder (e.g., `C:\contest\submissions\`). Non-`.cdmn` files (such as `.txt`, `.jpg`, or `.csv`) are automatically ignored.
 
-### Step A: Batch Audit All 80 Submissions
+### Unified Single-Page Web UI (Recommended)
 
-```powershell
-.\dist\codemon-review.exe audit C:\contest\submissions
-```
+Double-click **`dist\codemon-admin.exe`** — your browser will open the **CodeMon Admin** console automatically:
 
-This checks every file in seconds, prints a summary table to the terminal, and saves **`C:\contest\submissions\audit_report.csv`** with:
+1. **Enter Contest Key:** Paste the 64-character hex key from your contest's `.contest-key` file (if you built `codemon-admin.exe` with that exact `.contest-key`, you can also leave it blank to use the built-in key).
+2. **Choose Submissions Folder:** Click **Browse…** to pick the folder containing `.cdmn` files (or paste the folder path directly).
+3. **Scan & Analyze Folder:** View KPI cards (`Submissions`, `Chain Valid`, `Flagged`, `Large Pastes`), search by roll/name/handle, filter by chip (`All`, `Flagged`, `Broken Chain`, `Resumed`, `Large Pastes`), sort columns, and click **Export CSV** to download `audit_report.csv`.
+4. **Inspect Any Submission Inline:** Click **Inspect →** on any row to open the interactive timeline player on the **same page** (with **← Back** and **‹ Prev / Next ›** buttons):
+   - Scrubbable timeline slider with colored event tick markers along the track
+   - Play/Pause (`Space`) + `1x` / `5x` / `10x` / `20x` speed pills + `←` / `→` frame stepping (Play restarts from the beginning automatically when finished!)
+   - **Jump to time (`HH:MM:SS`)** — match directly against Codeforces submission timestamps
+   - **Events panel** — click any `LARGE_CLIPBOARD`, `CLIPBOARD`, `GAP`, or `RESUMED` event to jump to that exact frame and expand full copied/pasted text
+   - **Processes & Audit panels** — inspect running processes and full cryptographic metadata
 
-- Identity fields (`roll_number`, `name`, `cf_handle`) and `filename_match`
-- `chain_valid` (detects any byte tampering, deleted frames, or spliced files)
-- `sealed` & `unclean_shutdown` (distinguishes clean stop from sudden crash)
-- `duration_min`, `max_gap_sec`, `clock_skew` (detects system clock manipulation)
-- `resume_count` (tracks crash/power-loss recoveries)
-- `screenshots` & `blank_pct` (flags broken permissions / black screens)
-- `large_pastes` (`> 200 chars` or `> 10 lines`) & `total_clipboard_events`
-- `top_active_windows` & summary `flags`
-
-### Step B: Inspect Winners & Flagged Participants
+### Optional CLI Shortcuts
 
 ```powershell
-.\dist\codemon-review.exe view C:\contest\submissions\22CS001_Alice_alicecp.cdmn
+# Headless batch audit (writes audit_report.csv)
+.\dist\codemon-admin.exe audit C:\contest\submissions
+
+# Launch Admin UI pre-targeted at one file's folder
+.\dist\codemon-admin.exe view C:\contest\submissions\25CSAOA56_Alice_alicecp.cdmn
 ```
-
-This opens an interactive local browser viewer streaming directly from the `.cdmn` file (no disk extraction):
-
-- Scrubbable timeline slider + `1x` / `5x` / `10x` / `20x` playback
-- **Jump to time (`HH:MM:SS`)** — match directly against Codeforces submission timestamps (e.g., jump to 2 minutes before an AC submission)
-- **Events panel** — click any `LARGE_CLIPBOARD`, `CLIPBOARD`, `GAP`, or `RESUMED` event to jump to that exact frame and inspect full copied/pasted text
-- **Processes panel** — inspect running processes recorded at that moment
 
 ---
 

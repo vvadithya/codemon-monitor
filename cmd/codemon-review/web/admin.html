@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CodeMon Admin — Contest Review Console</title>
+<style>
+  :root {
+    --bg: #09090b;
+    --surface: #111113;
+    --card: #18181b;
+    --card-hover: #1f1f23;
+    --border: rgba(255,255,255,0.08);
+    --border-strong: rgba(255,255,255,0.14);
+    --text: #fafafa;
+    --text-muted: #a1a1aa;
+    --text-dim: #71717a;
+    --accent: #6366f1;
+    --accent-hover: #818cf8;
+    --accent-soft: rgba(99,102,241,0.14);
+    --ok: #10b981;
+    --ok-soft: rgba(16,185,129,0.14);
+    --warn: #f59e0b;
+    --warn-soft: rgba(245,158,11,0.14);
+    --bad: #f43f5e;
+    --bad-soft: rgba(244,63,94,0.14);
+    --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  .hidden { display: none !important; }
+
+  /* Topbar */
+  .topbar {
+    height: 58px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 22px;
+    background: rgba(17,17,19,0.92); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 11px; }
+  .logo {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: linear-gradient(135deg, #6366f1, #8b5cf6);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 16px rgba(99,102,241,0.35);
+  }
+  .brand-title { font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand-sub { font-size: 11px; color: var(--text-dim); margin-top: 1px; }
+  .top-actions { display: flex; align-items: center; gap: 8px; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 8px 14px; border-radius: 8px; border: 1px solid transparent;
+    font-size: 13px; font-weight: 600; font-family: var(--sans);
+    cursor: pointer; transition: all 0.15s ease; white-space: nowrap;
+  }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.16); }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-secondary { background: var(--card); color: var(--text); border-color: var(--border-strong); }
+  .btn-secondary:hover:not(:disabled) { background: var(--card-hover); }
+  .btn-ghost { background: transparent; color: var(--text-muted); border-color: var(--border); }
+  .btn-ghost:hover:not(:disabled) { color: var(--text); background: rgba(255,255,255,0.04); }
+  .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 7px; }
+
+  /* Setup View */
+  .setup-screen {
+    flex: 1; overflow-y: auto; display: flex; align-items: center; justify-content: center; padding: 32px 20px;
+    background: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(99,102,241,0.16), transparent 65%);
+  }
+  .setup-card {
+    width: 100%; max-width: 540px;
+    background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: 16px; padding: 32px;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.55);
+  }
+  .setup-eyebrow {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    background: var(--accent-soft); color: #a5b4fc;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+    margin-bottom: 14px;
+  }
+  .setup-card h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.025em; margin-bottom: 6px; }
+  .setup-desc { font-size: 13.5px; color: var(--text-muted); line-height: 1.5; margin-bottom: 24px; }
+  .field { margin-bottom: 18px; }
+  .field label { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 600; color: #e4e4e7; margin-bottom: 7px; }
+  .field-hint { font-size: 11.5px; color: var(--text-dim); margin-top: 6px; line-height: 1.4; }
+  .input-row { display: flex; gap: 8px; }
+  .input {
+    width: 100%; padding: 10px 12px; border-radius: 9px;
+    border: 1px solid var(--border-strong); background: var(--bg); color: var(--text);
+    font-size: 13.5px; font-family: var(--sans); outline: none; transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .input.mono { font-family: var(--mono); font-size: 12.5px; }
+  .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(99,102,241,0.18); }
+  .alert {
+    padding: 11px 14px; border-radius: 9px; font-size: 13px; line-height: 1.45; margin-bottom: 16px;
+    display: flex; align-items: flex-start; gap: 9px;
+  }
+  .alert-bad { background: var(--bad-soft); border: 1px solid rgba(244,63,94,0.35); color: #fda4af; }
+
+  /* Dashboard View */
+  .dash { flex: 1; overflow-y: auto; padding: 22px 26px 40px; }
+  .dash-inner { max-width: 1320px; margin: 0 auto; }
+  .dash-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+  .dash-head h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+  .dash-path { font-family: var(--mono); font-size: 12px; color: var(--text-dim); margin-top: 3px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin-bottom: 18px; }
+  .kpi {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px;
+  }
+  .kpi-label { font-size: 11.5px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi-val { font-size: 28px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; margin-top: 6px; }
+  .kpi-sub { font-size: 12px; color: var(--text-dim); margin-top: 2px; }
+  .c-ok { color: #34d399; }
+  .c-warn { color: #fbbf24; }
+  .c-bad { color: #fb7185; }
+  .c-accent { color: #a5b4fc; }
+
+  .toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    margin-bottom: 12px; flex-wrap: wrap;
+  }
+  .search-wrap { position: relative; flex: 1; min-width: 240px; max-width: 380px; }
+  .search-wrap svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--text-dim); pointer-events: none; }
+  .search-wrap .input { padding-left: 34px; padding-top: 8px; padding-bottom: 8px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--surface); color: var(--text-muted); border: 1px solid var(--border);
+    cursor: pointer; transition: all 0.15s;
+  }
+  .chip:hover { color: var(--text); border-color: var(--border-strong); }
+  .chip.active { background: var(--accent-soft); color: #c7d2fe; border-color: rgba(99,102,241,0.45); }
+
+  .table-wrap {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    text-align: left; padding: 11px 14px; font-size: 11px; font-weight: 600;
+    color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em;
+    background: rgba(255,255,255,0.02); border-bottom: 1px solid var(--border);
+    cursor: pointer; user-select: none; white-space: nowrap;
+  }
+  thead th:hover { color: var(--text-muted); }
+  tbody tr { border-bottom: 1px solid var(--border); transition: background 0.12s; cursor: pointer; }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: var(--card); }
+  tbody td { padding: 12px 14px; vertical-align: middle; font-variant-numeric: tabular-nums; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap;
+  }
+  .pill-ok { background: var(--ok-soft); color: #34d399; }
+  .pill-warn { background: var(--warn-soft); color: #fbbf24; }
+  .pill-bad { background: var(--bad-soft); color: #fb7185; }
+  .pill-dim { background: rgba(255,255,255,0.06); color: var(--text-muted); }
+  .flags-cell { display: flex; flex-wrap: wrap; gap: 4px; max-width: 260px; }
+  .student-name { font-weight: 600; color: var(--text); }
+  .student-sub { font-size: 11.5px; color: var(--text-dim); font-family: var(--mono); }
+  .empty-state { padding: 48px 20px; text-align: center; color: var(--text-dim); font-size: 13.5px; }
+
+  /* Inspector View */
+  .inspector { flex: 1; display: grid; grid-template-columns: 1fr 390px; min-height: 0; }
+  .insp-left { display: flex; flex-direction: column; min-height: 0; padding: 14px 16px 16px; gap: 12px; }
+  .insp-nav {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .insp-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .insp-title h2 { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .insp-meta { font-size: 11.5px; color: var(--text-dim); font-family: var(--mono); }
+  .viewport {
+    flex: 1; min-height: 0;
+    background: #000; border: 1px solid var(--border); border-radius: 12px;
+    display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative;
+  }
+  .viewport img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+  .vp-loading { color: var(--text-dim); font-size: 13px; }
+  .vp-badge {
+    position: absolute; top: 10px; left: 10px;
+    background: rgba(9,9,11,0.78); backdrop-filter: blur(8px);
+    border: 1px solid var(--border); border-radius: 7px; padding: 4px 10px;
+    font-family: var(--mono); font-size: 11.5px; color: #e4e4e7;
+  }
+
+  .deck {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .scrubber-wrap { position: relative; padding: 6px 0; }
+  .event-ticks { position: absolute; left: 0; right: 0; top: 0; height: 6px; pointer-events: none; }
+  .tick { position: absolute; width: 3px; height: 6px; border-radius: 2px; transform: translateX(-50%); }
+  .tick-LARGE_CLIPBOARD { background: var(--bad); }
+  .tick-CLIPBOARD { background: #60a5fa; }
+  .tick-RESUMED { background: var(--warn); }
+  .tick-GAP { background: #fb923c; }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none; width: 100%; height: 6px;
+    border-radius: 999px; background: #27272a; outline: none; cursor: pointer;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
+    background: var(--accent); border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+  }
+  .deck-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .deck-group { display: flex; align-items: center; gap: 6px; }
+  .speed-pill {
+    padding: 4px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
+    background: transparent; border: 1px solid var(--border); color: var(--text-muted); cursor: pointer;
+  }
+  .speed-pill.active { background: var(--accent-soft); color: #c7d2fe; border-color: rgba(99,102,241,0.5); }
+  .active-win-bar { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .active-win-bar strong { color: #e4e4e7; }
+
+  .sidebar {
+    background: var(--surface); border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .tabs { display: flex; border-bottom: 1px solid var(--border); padding: 0 8px; }
+  .tab {
+    flex: 1; padding: 12px 6px; text-align: center; font-size: 12.5px; font-weight: 600;
+    color: var(--text-dim); cursor: pointer; border-bottom: 2px solid transparent; transition: all 0.15s;
+  }
+  .tab:hover { color: var(--text-muted); }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .panel { flex: 1; overflow-y: auto; padding: 12px; font-size: 12.5px; }
+  .ev-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px; margin-bottom: 8px; cursor: pointer; transition: border-color 0.15s;
+  }
+  .ev-card:hover { border-color: rgba(99,102,241,0.5); }
+  .ev-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+  .ev-sum { font-size: 12.5px; color: #e4e4e7; line-height: 1.4; }
+  .ev-win { font-size: 11px; color: var(--text-dim); margin-top: 3px; }
+  pre.code {
+    background: #09090b; border: 1px solid var(--border); border-radius: 8px;
+    padding: 9px 10px; margin-top: 8px; font-family: var(--mono); font-size: 11px;
+    white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow-y: auto; color: #d4d4d8;
+  }
+  .proc-chip {
+    display: inline-block; background: var(--card); border: 1px solid var(--border);
+    border-radius: 6px; padding: 3px 8px; margin: 2px; font-family: var(--mono); font-size: 11px; color: #d4d4d8;
+  }
+  .audit-kv { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--border); gap: 12px; }
+  .audit-kv span:first-child { color: var(--text-dim); font-size: 12px; }
+  .audit-kv span:last-child { color: var(--text); font-family: var(--mono); font-size: 11.5px; text-align: right; word-break: break-all; }
+
+  @media (max-width: 980px) {
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    .inspector { grid-template-columns: 1fr; }
+    .sidebar { border-left: none; border-top: 1px solid var(--border); max-height: 40vh; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+    </div>
+    <div>
+      <div class="brand-title">CodeMon Admin</div>
+      <div class="brand-sub" id="topSub">Offline Contest Audit &amp; Timeline Console</div>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button id="exportBtn" class="btn btn-secondary btn-sm hidden">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      Export CSV
+    </button>
+    <button id="changeSetupBtn" class="btn btn-ghost btn-sm hidden">Change Key / Folder</button>
+  </div>
+</header>
+
+<!-- SETUP VIEW -->
+<section id="setupView" class="setup-screen">
+  <div class="setup-card">
+    <div class="setup-eyebrow">Organizer Console</div>
+    <h1>Load Contest Submissions</h1>
+    <p class="setup-desc">Enter your contest key and choose the folder containing participant <code>.cdmn</code> files. Any other files in the folder are ignored automatically.</p>
+
+    <div id="setupErr" class="alert alert-bad hidden"></div>
+
+    <div class="field">
+      <label for="keyInput">
+        <span>Contest Key (AES-256 Hex)</span>
+        <button type="button" id="toggleKeyBtn" class="btn-ghost" style="padding:2px 8px;font-size:11px;border-radius:6px;">Show</button>
+      </label>
+      <input type="password" id="keyInput" class="input mono" placeholder="64-character hex contest key" autocomplete="off">
+      <div id="keyHint" class="field-hint">Paste the 64-character hex key from your contest's <code>.contest-key</code> file.</div>
+    </div>
+
+    <div class="field">
+      <label for="folderInput">Submissions Folder</label>
+      <div class="input-row">
+        <input type="text" id="folderInput" class="input mono" placeholder="C:\contest\submissions">
+        <button type="button" id="browseBtn" class="btn btn-secondary">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          Browse…
+        </button>
+      </div>
+      <div class="field-hint">Scans recursively for <code>*.cdmn</code> files only. Non-<code>.cdmn</code> files are ignored.</div>
+    </div>
+
+    <button id="scanBtn" class="btn btn-primary" style="width:100%;padding:12px 16px;font-size:14px;margin-top:6px;">
+      Scan &amp; Analyze Folder
+    </button>
+  </div>
+</section>
+
+<!-- DASHBOARD VIEW -->
+<section id="dashView" class="dash hidden">
+  <div class="dash-inner">
+    <div class="dash-head">
+      <div>
+        <h2>Contest Analysis</h2>
+        <div class="dash-path" id="dashPath"></div>
+      </div>
+      <button id="rescanBtn" class="btn btn-secondary btn-sm">Rescan Folder</button>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">Submissions</div>
+        <div class="kpi-val" id="kpiTotal">0</div>
+        <div class="kpi-sub" id="kpiIgnored">0 non-.cdmn ignored</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Chain Valid</div>
+        <div class="kpi-val c-ok" id="kpiValid">0</div>
+        <div class="kpi-sub" id="kpiSize">0.0 MB total</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Flagged</div>
+        <div class="kpi-val c-warn" id="kpiFlagged">0</div>
+        <div class="kpi-sub">Needs quick review</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Large Pastes</div>
+        <div class="kpi-val c-accent" id="kpiPastes">0</div>
+        <div class="kpi-sub">&gt;200 chars or &gt;10 lines</div>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="search-wrap">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="searchInput" class="input" placeholder="Search roll, name, handle, or filename…">
+      </div>
+      <div class="chips" id="filterChips">
+        <button class="chip active" data-filter="all">All</button>
+        <button class="chip" data-filter="flagged">Flagged</button>
+        <button class="chip" data-filter="broken">Broken Chain</button>
+        <button class="chip" data-filter="resumed">Resumed</button>
+        <button class="chip" data-filter="pastes">Large Pastes</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th data-sort="roll">Participant</th>
+            <th data-sort="chain">Integrity</th>
+            <th data-sort="dur">Duration</th>
+            <th data-sort="blank">Blank %</th>
+            <th data-sort="pastes">Pastes</th>
+            <th data-sort="size">Size</th>
+            <th>Flags</th>
+            <th style="text-align:right;">Action</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+      <div id="emptyState" class="empty-state hidden">No matching submissions found.</div>
+    </div>
+  </div>
+</section>
+
+<!-- INSPECTOR VIEW -->
+<section id="inspectorView" class="inspector hidden">
+  <div class="insp-left">
+    <div class="insp-nav">
+      <div class="insp-title">
+        <button id="backBtn" class="btn btn-secondary btn-sm">← Back</button>
+        <div>
+          <h2 id="inspTitle">—</h2>
+          <div class="insp-meta" id="inspMeta"></div>
+        </div>
+      </div>
+      <div class="deck-group">
+        <button id="prevStuBtn" class="btn btn-ghost btn-sm">‹ Prev</button>
+        <button id="nextStuBtn" class="btn btn-ghost btn-sm">Next ›</button>
+      </div>
+    </div>
+
+    <div class="viewport">
+      <div class="vp-badge" id="vpBadge">—</div>
+      <div id="vpLoading" class="vp-loading hidden">Decrypting frames…</div>
+      <img id="screenImg" class="hidden" alt="Captured frame">
+    </div>
+
+    <div class="deck">
+      <div class="scrubber-wrap">
+        <div class="event-ticks" id="eventTicks"></div>
+        <input type="range" id="scrubber" min="0" max="0" value="0">
+      </div>
+      <div class="deck-row">
+        <div class="deck-group">
+          <button id="playBtn" class="btn btn-primary btn-sm" style="min-width:78px;">▶ Play</button>
+          <button class="speed-pill" data-speed="1">1x</button>
+          <button class="speed-pill active" data-speed="5">5x</button>
+          <button class="speed-pill" data-speed="10">10x</button>
+          <button class="speed-pill" data-speed="20">20x</button>
+        </div>
+        <div class="deck-group">
+          <span id="frameLabel" style="font-family:var(--mono);font-size:11.5px;color:var(--text-dim);">0 / 0</span>
+          <input type="time" id="jumpTime" step="1" class="input mono" style="width:118px;padding:4px 8px;font-size:12px;">
+          <button id="jumpBtn" class="btn btn-secondary btn-sm">Jump</button>
+        </div>
+      </div>
+      <div class="active-win-bar" id="activeWinBar">Active window: —</div>
+    </div>
+  </div>
+
+  <aside class="sidebar">
+    <div class="tabs">
+      <div class="tab active" data-tab="events">Events (<span id="evCount">0</span>)</div>
+      <div class="tab" data-tab="procs">Processes</div>
+      <div class="tab" data-tab="audit">Audit</div>
+    </div>
+    <div id="tab-events" class="panel"></div>
+    <div id="tab-procs" class="panel hidden"></div>
+    <div id="tab-audit" class="panel hidden"></div>
+  </aside>
+</section>
+
+<script>
+let SCAN = { folder: "", files: [], summary: {} };
+let FILTER = "all";
+let SORT = { key: "roll", dir: 1 };
+let CUR_FILE_IDX = -1;
+let FILTERED_IDS = [];
+let INS = null;
+let FRAME_IDX = 0;
+let PLAYING = false;
+let PLAY_SPEED = 5;
+let PLAY_TIMER = null;
+
+function esc(s) {
+  return String(s || "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+}
+function fmtClock(ms) {
+  if (!ms) return "--:--:--";
+  return new Date(ms).toLocaleTimeString([], { hour12: false });
+}
+function fmtMB(bytes) {
+  return (bytes / 1048576).toFixed(2) + " MB";
+}
+function showView(name) {
+  document.getElementById("setupView").classList.toggle("hidden", name !== "setup");
+  document.getElementById("dashView").classList.toggle("hidden", name !== "dash");
+  document.getElementById("inspectorView").classList.toggle("hidden", name !== "inspector");
+  document.getElementById("exportBtn").classList.toggle("hidden", name === "setup");
+  document.getElementById("changeSetupBtn").classList.toggle("hidden", name === "setup");
+  if (name !== "inspector") stopPlay();
+}
+
+async function loadConfig() {
+  const r = await fetch("/api/config");
+  const cfg = await r.json();
+  if (cfg.default_folder) document.getElementById("folderInput").value = cfg.default_folder;
+  if (cfg.has_embedded_key) {
+    document.getElementById("keyHint").textContent = "Leave blank to use this binary's built-in contest key, or paste a different 64-character hex key.";
+  }
+}
+
+document.getElementById("toggleKeyBtn").addEventListener("click", () => {
+  const inp = document.getElementById("keyInput");
+  const show = inp.type === "password";
+  inp.type = show ? "text" : "password";
+  document.getElementById("toggleKeyBtn").textContent = show ? "Hide" : "Show";
+});
+
+document.getElementById("browseBtn").addEventListener("click", async () => {
+  const btn = document.getElementById("browseBtn");
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/pick-folder", { method: "POST" });
+    const data = await r.json();
+    if (r.ok && data.path) document.getElementById("folderInput").value = data.path;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function runScan() {
+  const errEl = document.getElementById("setupErr");
+  errEl.classList.add("hidden");
+  const btn = document.getElementById("scanBtn");
+  btn.disabled = true;
+  btn.textContent = "Scanning & verifying…";
+  try {
+    const r = await fetch("/api/scan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        folder: document.getElementById("folderInput").value.trim(),
+        contest_key: document.getElementById("keyInput").value.trim()
+      })
+    });
+    const data = await r.json();
+    if (!r.ok) {
+      errEl.textContent = data.error || "Scan failed.";
+      errEl.classList.remove("hidden");
+      showView("setup");
+      return;
+    }
+    SCAN = data;
+    renderDashboard();
+    showView("dash");
+  } catch (e) {
+    errEl.textContent = "Scan error: " + e.message;
+    errEl.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Scan & Analyze Folder";
+  }
+}
+
+document.getElementById("scanBtn").addEventListener("click", runScan);
+document.getElementById("rescanBtn").addEventListener("click", runScan);
+document.getElementById("changeSetupBtn").addEventListener("click", () => showView("setup"));
+document.getElementById("exportBtn").addEventListener("click", () => { window.location.href = "/api/export.csv"; });
+
+function renderDashboard() {
+  const s = SCAN.summary || {};
+  document.getElementById("dashPath").textContent = SCAN.folder;
+  document.getElementById("topSub").textContent = (s.total_files || 0) + " .cdmn submission(s) loaded";
+  document.getElementById("kpiTotal").textContent = s.total_files || 0;
+  document.getElementById("kpiIgnored").textContent = (s.ignored_non_cdmn || 0) + " non-.cdmn ignored";
+  document.getElementById("kpiValid").textContent = s.chain_valid_count || 0;
+  document.getElementById("kpiSize").textContent = fmtMB(s.total_size_bytes || 0) + " total";
+  document.getElementById("kpiFlagged").textContent = s.flagged_count || 0;
+  document.getElementById("kpiPastes").textContent = s.large_paste_total || 0;
+  renderTable();
+}
+
+function renderTable() {
+  const q = document.getElementById("searchInput").value.trim().toLowerCase();
+  let rows = (SCAN.files || []).filter(sf => {
+    const a = sf.audit;
+    if (FILTER === "flagged" && !(a.flags && a.flags.length) && a.chain_valid) return false;
+    if (FILTER === "broken" && a.chain_valid) return false;
+    if (FILTER === "resumed" && a.resume_count <= 0) return false;
+    if (FILTER === "pastes" && a.large_clipboard_count <= 0) return false;
+    if (q) {
+      const hay = [a.roll_number, a.name, a.cf_handle, a.filename].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  rows.sort((x, y) => {
+    const a = x.audit, b = y.audit;
+    let cmp = 0;
+    switch (SORT.key) {
+      case "roll": cmp = (a.roll_number || a.filename).localeCompare(b.roll_number || b.filename); break;
+      case "chain": cmp = Number(a.chain_valid) - Number(b.chain_valid); break;
+      case "dur": cmp = a.duration_sec - b.duration_sec; break;
+      case "blank": cmp = a.blank_pct - b.blank_pct; break;
+      case "pastes": cmp = a.large_clipboard_count - b.large_clipboard_count; break;
+      case "size": cmp = a.file_size_bytes - b.file_size_bytes; break;
+    }
+    return cmp * SORT.dir;
+  });
+
+  FILTERED_IDS = rows.map(r => r.id);
+  const tbody = document.getElementById("tableBody");
+  tbody.innerHTML = "";
+  document.getElementById("emptyState").classList.toggle("hidden", rows.length > 0);
+
+  rows.forEach(sf => {
+    const a = sf.audit;
+    const tr = document.createElement("tr");
+    const chainPill = a.chain_valid
+      ? '<span class="pill pill-ok">Valid</span>'
+      : '<span class="pill pill-bad">Broken</span>';
+    const flagPills = (a.flags || []).slice(0, 4).map(f => {
+      const cls = (f.includes("BROKEN") || f.includes("MISMATCH") || f.includes("SKEW")) ? "pill-bad" :
+                  (f.includes("PASTE") || f.includes("GAP") || f.includes("BLANK") || f.includes("RESUMED")) ? "pill-warn" : "pill-dim";
+      return '<span class="pill ' + cls + '">' + esc(f) + '</span>';
+    }).join("");
+    const more = (a.flags || []).length > 4 ? '<span class="pill pill-dim">+' + (a.flags.length - 4) + '</span>' : "";
+
+    tr.innerHTML =
+      '<td><div class="student-name">' + esc(a.roll_number || "?") + ' — ' + esc(a.name || a.filename) + '</div>' +
+      '<div class="student-sub">' + esc(a.cf_handle || "unreadable") + ' • ' + esc(a.os || "?") + '</div></td>' +
+      '<td>' + chainPill + '</td>' +
+      '<td>' + (a.duration_sec / 60).toFixed(1) + 'm</td>' +
+      '<td>' + a.blank_pct.toFixed(1) + '%</td>' +
+      '<td>' + (a.large_clipboard_count > 0 ? '<span class="c-warn" style="font-weight:700;">' + a.large_clipboard_count + '</span>' : '0') + '</td>' +
+      '<td>' + fmtMB(a.file_size_bytes) + '</td>' +
+      '<td><div class="flags-cell">' + (flagPills || '<span class="pill pill-dim">Clean</span>') + more + '</div></td>' +
+      '<td style="text-align:right;"><button class="btn btn-secondary btn-sm">Inspect →</button></td>';
+    tr.addEventListener("click", () => openInspector(sf.id));
+    tbody.appendChild(tr);
+  });
+}
+
+document.getElementById("searchInput").addEventListener("input", renderTable);
+document.querySelectorAll("#filterChips .chip").forEach(ch => {
+  ch.addEventListener("click", () => {
+    document.querySelectorAll("#filterChips .chip").forEach(x => x.classList.remove("active"));
+    ch.classList.add("active");
+    FILTER = ch.dataset.filter;
+    renderTable();
+  });
+});
+document.querySelectorAll("thead th[data-sort]").forEach(th => {
+  th.addEventListener("click", () => {
+    const k = th.dataset.sort;
+    if (SORT.key === k) SORT.dir *= -1;
+    else { SORT.key = k; SORT.dir = 1; }
+    renderTable();
+  });
+});
+
+async function openInspector(id) {
+  stopPlay();
+  CUR_FILE_IDX = id;
+  showView("inspector");
+  document.getElementById("screenImg").classList.add("hidden");
+  document.getElementById("vpLoading").classList.remove("hidden");
+  document.getElementById("inspTitle").textContent = "Loading…";
+  document.getElementById("inspMeta").textContent = "";
+
+  const pos = FILTERED_IDS.indexOf(id);
+  document.getElementById("prevStuBtn").disabled = pos <= 0;
+  document.getElementById("nextStuBtn").disabled = pos < 0 || pos >= FILTERED_IDS.length - 1;
+
+  const r = await fetch("/api/inspect/" + id);
+  const data = await r.json();
+  document.getElementById("vpLoading").classList.add("hidden");
+  if (!r.ok) {
+    document.getElementById("inspTitle").textContent = "Error: " + (data.error || "Could not open file");
+    return;
+  }
+  INS = data;
+  const a = INS.audit;
+  document.getElementById("inspTitle").textContent = (a.roll_number || "?") + " — " + (a.name || a.filename) + (a.cf_handle ? " (" + a.cf_handle + ")" : "");
+  document.getElementById("inspMeta").textContent = a.filename + " • " + fmtMB(a.file_size_bytes) + " • " + (a.duration_sec / 60).toFixed(1) + " min • " + (a.chain_valid ? "CHAIN VALID" : "BROKEN CHAIN");
+
+  const maxIdx = Math.max(0, (INS.frames || []).length - 1);
+  document.getElementById("scrubber").max = maxIdx;
+
+  // Render colored event tick markers along the timeline scrubber.
+  const ticks = document.getElementById("eventTicks");
+  ticks.innerHTML = "";
+  if (maxIdx > 0 && INS.events) {
+    INS.events.forEach(ev => {
+      const pct = (Math.max(0, Math.min(maxIdx, ev.nearest_frame)) / maxIdx) * 100;
+      const d = document.createElement("div");
+      d.className = "tick tick-" + ev.kind;
+      d.style.left = pct + "%";
+      ticks.appendChild(d);
+    });
+  }
+
+  // Render events list.
+  const evEl = document.getElementById("tab-events");
+  evEl.innerHTML = "";
+  document.getElementById("evCount").textContent = (INS.events || []).length;
+  if (!INS.events || !INS.events.length) {
+    evEl.innerHTML = '<div style="color:var(--text-dim);padding:12px 4px;">No clipboard, gap, or resume events recorded.</div>';
+  } else {
+    INS.events.forEach(ev => {
+      const pillCls = ev.kind === "LARGE_CLIPBOARD" ? "pill-bad" : ev.kind === "CLIPBOARD" ? "pill-dim" : "pill-warn";
+      const card = document.createElement("div");
+      card.className = "ev-card";
+      card.innerHTML =
+        '<div class="ev-head"><span class="pill ' + pillCls + '">' + esc(ev.kind) + '</span><span>' + fmtClock(ev.wall_utc_ms) + '</span></div>' +
+        '<div class="ev-sum">' + esc(ev.summary) + '</div>' +
+        (ev.active_window ? '<div class="ev-win">' + esc(ev.active_window) + '</div>' : '');
+      if (ev.detail) {
+        const pre = document.createElement("pre");
+        pre.className = "code hidden";
+        pre.textContent = ev.detail;
+        card.appendChild(pre);
+        card.addEventListener("click", () => { showFrame(ev.nearest_frame); pre.classList.toggle("hidden"); });
+      } else {
+        card.addEventListener("click", () => showFrame(ev.nearest_frame));
+      }
+      evEl.appendChild(card);
+    });
+  }
+
+  // Render Audit details.
+  const auditRows = [
+    ["Chain Valid", a.chain_valid ? "Yes" : "NO (" + (a.chain_error || "error") + ")"],
+    ["Sealed Cleanly", a.sealed ? "Yes (" + (a.end_reason || "") + ")" : "No"],
+    ["Filename Match", a.filename_match ? "Yes" : "No"],
+    ["Clock Skew", a.clock_skew_detected ? "DETECTED (" + a.max_clock_skew_sec.toFixed(1) + "s)" : "None"],
+    ["Max Gap", a.max_gap_sec.toFixed(1) + "s"],
+    ["Resumes", String(a.resume_count)],
+    ["Screenshots", a.total_screenshots + " (" + a.full_screenshots + " full, " + a.unchanged_screenshots + " dedup)"],
+    ["Blank Frames", a.blank_pct.toFixed(1) + "%"],
+    ["Clipboard Events", a.total_clipboard_events + " (" + a.large_clipboard_count + " large)"],
+    ["OS / Arch", (a.os || "?") + " / " + (a.arch || "?")],
+    ["Hostname", a.hostname || "—"],
+    ["Session ID", a.session_id || "—"]
+  ];
+  document.getElementById("tab-audit").innerHTML = auditRows.map(([k, v]) =>
+    '<div class="audit-kv"><span>' + esc(k) + '</span><span>' + esc(v) + '</span></div>'
+  ).join("");
+
+  if (INS.frames && INS.frames.length) {
+    document.getElementById("screenImg").classList.remove("hidden");
+    showFrame(0);
+  }
+}
+
+function showFrame(idx) {
+  if (!INS || !INS.frames || !INS.frames.length) return;
+  FRAME_IDX = Math.max(0, Math.min(INS.frames.length - 1, idx));
+  const fr = INS.frames[FRAME_IDX];
+  document.getElementById("scrubber").value = FRAME_IDX;
+  if (fr.jpeg_index >= 0) {
+    document.getElementById("screenImg").src = "/api/frame/" + CUR_FILE_IDX + "/" + fr.jpeg_index;
+  }
+  const utc = new Date(fr.wall_utc_ms).toISOString().substr(11, 8) + "Z";
+  document.getElementById("vpBadge").textContent = fmtClock(fr.wall_utc_ms) + "  •  " + utc + (fr.unchanged ? "  •  unchanged" : "") + (fr.blank ? "  •  BLANK" : "");
+  document.getElementById("frameLabel").textContent = (FRAME_IDX + 1) + " / " + INS.frames.length;
+  document.getElementById("activeWinBar").innerHTML = "Active: <strong>" + esc(fr.active_process || "?") + "</strong>" + (fr.active_window ? " — " + esc(fr.active_window) : "");
+
+  const procsEl = document.getElementById("tab-procs");
+  if (fr.processes && fr.processes.length) {
+    procsEl.innerHTML = fr.processes.map(p => '<span class="proc-chip">' + esc(p) + '</span>').join("");
+  } else {
+    procsEl.innerHTML = '<div style="color:var(--text-dim);">No process list recorded for this frame.</div>';
+  }
+}
+
+function stopPlay() {
+  PLAYING = false;
+  if (PLAY_TIMER) { clearInterval(PLAY_TIMER); PLAY_TIMER = null; }
+  document.getElementById("playBtn").textContent = "▶ Play";
+}
+
+function togglePlay() {
+  if (PLAYING) { stopPlay(); return; }
+  if (!INS || !INS.frames || !INS.frames.length) return;
+  if (FRAME_IDX >= INS.frames.length - 1) showFrame(0);
+  PLAYING = true;
+  document.getElementById("playBtn").textContent = "⏸ Pause";
+  const ms = Math.max(80, Math.floor(1000 / PLAY_SPEED));
+  PLAY_TIMER = setInterval(() => {
+    if (FRAME_IDX >= INS.frames.length - 1) { stopPlay(); return; }
+    showFrame(FRAME_IDX + 1);
+  }, ms);
+}
+
+document.getElementById("playBtn").addEventListener("click", togglePlay);
+document.querySelectorAll(".speed-pill").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".speed-pill").forEach(x => x.classList.remove("active"));
+    btn.classList.add("active");
+    PLAY_SPEED = Number(btn.dataset.speed);
+    if (PLAYING) { stopPlay(); togglePlay(); }
+  });
+});
+document.getElementById("scrubber").addEventListener("input", e => showFrame(Number(e.target.value)));
+document.getElementById("jumpBtn").addEventListener("click", () => {
+  const val = document.getElementById("jumpTime").value;
+  if (!val || !INS || !INS.frames || !INS.frames.length) return;
+  const [h, m, s] = val.split(":").map(Number);
+  const base = new Date(INS.frames[0].wall_utc_ms);
+  const target = new Date(base.getFullYear(), base.getMonth(), base.getDate(), h || 0, m || 0, s || 0).getTime();
+  let best = 0, bestDiff = Infinity;
+  INS.frames.forEach((f, i) => {
+    const d = Math.abs(f.wall_utc_ms - target);
+    if (d < bestDiff) { bestDiff = d; best = i; }
+  });
+  showFrame(best);
+});
+
+document.getElementById("backBtn").addEventListener("click", () => showView("dash"));
+document.getElementById("prevStuBtn").addEventListener("click", () => {
+  const pos = FILTERED_IDS.indexOf(CUR_FILE_IDX);
+  if (pos > 0) openInspector(FILTERED_IDS[pos - 1]);
+});
+document.getElementById("nextStuBtn").addEventListener("click", () => {
+  const pos = FILTERED_IDS.indexOf(CUR_FILE_IDX);
+  if (pos >= 0 && pos < FILTERED_IDS.length - 1) openInspector(FILTERED_IDS[pos + 1]);
+});
+
+document.querySelectorAll(".tab").forEach(t => {
+  t.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
+    t.classList.add("active");
+    ["events", "procs", "audit"].forEach(p => {
+      document.getElementById("tab-" + p).classList.toggle("hidden", p !== t.dataset.tab);
+    });
+  });
+});
+
+window.addEventListener("keydown", e => {
+  if (document.getElementById("inspectorView").classList.contains("hidden")) return;
+  if (e.target.tagName === "INPUT") return;
+  if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+  else if (e.code === "ArrowLeft") { e.preventDefault(); showFrame(FRAME_IDX - 1); }
+  else if (e.code === "ArrowRight") { e.preventDefault(); showFrame(FRAME_IDX + 1); }
+});
+
+loadConfig();
+</script>
+</body>
+</html>

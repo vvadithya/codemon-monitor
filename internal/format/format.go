@@ -13,6 +13,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // Magic is the 5-byte file header identifying a CodeMon .cdmn v1 archive.
@@ -49,6 +50,37 @@ const DefaultTargetDurationSec = 8400
 // secretKeyHex is injected at build time via:
 // -ldflags "-X github.com/vvadithya/codemon-monitor/internal/format.secretKeyHex=<64 hex chars>"
 var secretKeyHex = ""
+
+var (
+	runtimeKeyMu sync.RWMutex
+	runtimeKey   []byte
+)
+
+// SetRuntimeKey overrides the AES-256 key at runtime (e.g., entered by the organizer in the Admin UI).
+// Passing an empty string clears the runtime override and falls back to the embedded key.
+func SetRuntimeKey(hexKey string) error {
+	hexKey = strings.TrimSpace(hexKey)
+	runtimeKeyMu.Lock()
+	defer runtimeKeyMu.Unlock()
+	if hexKey == "" {
+		runtimeKey = nil
+		return nil
+	}
+	b, err := hex.DecodeString(hexKey)
+	if err != nil {
+		return fmt.Errorf("contest key must be valid hex: %w", err)
+	}
+	if len(b) != 32 {
+		return fmt.Errorf("contest key must be exactly 64 hex characters (32 bytes), got %d bytes", len(b))
+	}
+	runtimeKey = b
+	return nil
+}
+
+// HasEmbeddedKey reports whether a contest key was injected at compile time.
+func HasEmbeddedKey() bool {
+	return secretKeyHex != ""
+}
 
 // ErrBadMagic indicates the file does not start with Magic.
 var ErrBadMagic = errors.New("invalid .cdmn magic header")
@@ -117,9 +149,17 @@ type Record struct {
 }
 
 // KeyBytes returns the 32-byte AES-256 key.
-// If secretKeyHex was not injected at build time (e.g., during go test),
-// a deterministic dev key is derived so unit tests work out of the box.
+// Priority: runtime override (SetRuntimeKey) -> compile-time embedded key -> dev key.
 func KeyBytes() ([]byte, error) {
+	runtimeKeyMu.RLock()
+	if len(runtimeKey) == 32 {
+		cp := make([]byte, 32)
+		copy(cp, runtimeKey)
+		runtimeKeyMu.RUnlock()
+		return cp, nil
+	}
+	runtimeKeyMu.RUnlock()
+
 	if secretKeyHex == "" {
 		sum := sha256.Sum256([]byte("codemon-monitor-dev-key-do-not-use-in-prod"))
 		return sum[:], nil

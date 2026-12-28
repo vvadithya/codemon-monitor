@@ -21,7 +21,7 @@ Download ready-to-run binaries from the [v1.0.0 GitHub Release](https://github.c
 | macOS Apple Silicon (M1–M4) | `dist/codemon-darwin-arm64.zip` | Participants |
 | macOS Intel (`amd64`) | `dist/codemon-darwin-amd64.zip` | Participants |
 | Linux (`amd64`) | `dist/codemon-linux-amd64.tar.gz` | Participants |
-| Windows Audit & Viewer | `dist/codemon-review.exe` | Organizers only |
+| Windows Audit & Viewer | `dist/codemon-admin.exe` | Organizers only |
 
 ---
 
@@ -35,7 +35,7 @@ flowchart LR
         REC -->|"AES-256-GCM + SHA-256 Chain<br/>Append + fsync every 5s"| FILE["ROLL_NAME_HANDLE.cdmn<br/>(~40-90 MB)"]
     end
 
-    subgraph Organizer["Organizer Review (codemon-review)"]
+    subgraph Organizer["Organizer Review (codemon-admin)"]
         ORG["Organizer PC"] --> AUDIT["Batch Audit<br/>(audit_report.csv)"]
         ORG --> VIEW["Local HTML Timeline Viewer<br/>(Scrubber + Clipboard + Events)"]
     end
@@ -77,17 +77,17 @@ This generates a private AES-256 key in `.contest-key` (gitignored — **do not 
 - `dist/codemon-darwin-arm64.zip` (Apple Silicon M1/M2/M3/M4, `+x` preserved)
 - `dist/codemon-darwin-amd64.zip` (Intel Mac, `+x` preserved)
 - `dist/codemon-linux-amd64.tar.gz` (Linux, `+x` preserved)
-- `dist/codemon-review.exe` (Organizer audit & timeline viewer tool)
+- `dist/codemon-admin.exe` (Organizer single-page Admin Web UI — contest key entry, folder picker, batch audit & timeline inspector)
 
 ### 3. Review Contest Submissions
 
-```powershell
-# Audit every .cdmn file in a folder and generate audit_report.csv
-.\dist\codemon-review.exe audit C:\path\to\submissions
+Double-click **`dist/codemon-admin.exe`** to open the single-page Admin Console in your browser:
 
-# Open the interactive local timeline viewer for one participant
-.\dist\codemon-review.exe view C:\path\to\submissions\22CS001_Alice_alicecp.cdmn
-```
+1. Enter the **64-character hex Contest Key** from `.contest-key` (or leave blank if using the binary built with the same key).
+2. Click **Browse…** to select the folder containing `.cdmn` files (any non-`.cdmn` files are ignored automatically).
+3. Click **Scan & Analyze Folder**, filter/sort flagged submissions, export CSV, and click **Inspect →** on any row to open the interactive timeline player on the same page.
+
+*(Optional CLI shortcuts also work: `.\dist\codemon-admin.exe audit C:\path\to\submissions` or `.\dist\codemon-admin.exe view C:\path\to\file.cdmn`.)*
 
 ---
 
@@ -96,7 +96,7 @@ This generates a private AES-256 key in `.contest-key` (gitignored — **do not 
 ```text
 cmd/
   codemon/          Participant recorder binary + embedded local web UI + Windows PE metadata
-  codemon-review/   Organizer batch auditor + interactive HTML timeline viewer
+  codemon-review/   Organizer single-page Admin Web UI (`codemon-admin.exe`)
 dist/               Prebuilt release binaries (Windows, macOS arm64/amd64, Linux, organizer tool)
 docs/               Participant, organizer, and technical format documentation
 internal/

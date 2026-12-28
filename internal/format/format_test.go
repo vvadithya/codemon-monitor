@@ -208,3 +208,63 @@ func TestPowerCutResume(t *testing.T) {
 		t.Fatalf("unexpected post-resume counts: resumes=%d screenshots=%d", postAudit.ResumeCount, postAudit.TotalScreenshots)
 	}
 }
+
+func TestRuntimeKeyOverride(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "25CSAOA56_KeyTest_keycp.cdmn")
+
+	keyA := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	keyB := "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+
+	t.Cleanup(func() {
+		_ = SetRuntimeKey("")
+	})
+
+	if err := SetRuntimeKey("not-hex"); err == nil {
+		t.Fatalf("expected error for invalid hex key")
+	}
+	if err := SetRuntimeKey("abcd"); err == nil {
+		t.Fatalf("expected error for short key")
+	}
+	if err := SetRuntimeKey(keyA); err != nil {
+		t.Fatalf("SetRuntimeKey(keyA): %v", err)
+	}
+
+	now := time.Now().UTC().UnixMilli()
+	w, err := Create(path, Record{
+		WallUTCMs:  now,
+		Name:       "KeyTest",
+		RollNumber: "25CSAOA56",
+		CFHandle:   "keycp",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := w.Seal("auto_stop_140m", now+5000, 5000); err != nil {
+		t.Fatalf("Seal: %v", err)
+	}
+
+	// Wrong runtime key must fail decryption / chain validation.
+	if err := SetRuntimeKey(keyB); err != nil {
+		t.Fatalf("SetRuntimeKey(keyB): %v", err)
+	}
+	badRes, err := AuditFile(path)
+	if err != nil {
+		t.Fatalf("AuditFile wrong key: %v", err)
+	}
+	if badRes.ChainValid {
+		t.Fatalf("expected broken/failed decryption with wrong runtime key")
+	}
+
+	// Matching runtime key must succeed.
+	if err := SetRuntimeKey(keyA); err != nil {
+		t.Fatalf("SetRuntimeKey(keyA): %v", err)
+	}
+	goodRes, err := AuditFile(path)
+	if err != nil {
+		t.Fatalf("AuditFile right key: %v", err)
+	}
+	if !goodRes.ChainValid || !goodRes.Sealed || goodRes.RollNumber != "25CSAOA56" {
+		t.Fatalf("expected valid audit with matching runtime key, got %+v", goodRes)
+	}
+}

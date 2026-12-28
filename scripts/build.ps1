@@ -30,8 +30,14 @@ try {
         throw ".contest-key must contain exactly 64 hex characters (32 bytes)."
     }
 
+    Write-Host "Using AES-256 contest key from .contest-key (keep this private to share with organizers using codemon-admin.exe)." -ForegroundColor Yellow
+
     $dist = Join-Path $root "dist"
     New-Item -ItemType Directory -Force -Path $dist | Out-Null
+
+    # Clean up legacy organizer binary names if present.
+    Remove-Item -Path (Join-Path $dist "codemon-review.exe") -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path (Join-Path $dist "codemon-review.exe~") -Force -ErrorAction SilentlyContinue
 
     $ldflags = "-s -w -X github.com/vvadithya/codemon-monitor/internal/format.secretKeyHex=$key"
 
@@ -53,10 +59,10 @@ try {
     & go build -trimpath -ldflags $ldflags -o dist/codemon-windows-amd64.exe ./cmd/codemon
     if ($LASTEXITCODE -ne 0) { throw "windows/amd64 build failed" }
 
-    Write-Host "Building dist/codemon-review.exe ..." -ForegroundColor Cyan
+    Write-Host "Building dist/codemon-admin.exe ..." -ForegroundColor Cyan
     $env:GOOS = "windows"; $env:GOARCH = "amd64"
-    & go build -trimpath -ldflags $ldflags -o dist/codemon-review.exe ./cmd/codemon-review
-    if ($LASTEXITCODE -ne 0) { throw "codemon-review build failed" }
+    & go build -trimpath -ldflags $ldflags -o dist/codemon-admin.exe ./cmd/codemon-review
+    if ($LASTEXITCODE -ne 0) { throw "codemon-admin build failed" }
 
     # Remove .syso after Windows builds (optional cleanup).
     Remove-Item -Path cmd/codemon/rsrc_windows_amd64.syso -ErrorAction SilentlyContinue
