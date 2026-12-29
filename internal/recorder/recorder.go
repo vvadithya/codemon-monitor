@@ -104,8 +104,9 @@ type Recorder struct {
 	finalSizeBytes    int64
 	lastError         string
 	prevThumb         *image.RGBA
-	lastFullFrameAt   time.Time
-	lastClipHash      string
+	lastFullFrameAt    time.Time
+	lastClipHash       string
+	lastScreenClipHash string
 }
 
 // New creates a new Recorder writing .cdmn files into outputDir.
@@ -356,6 +357,7 @@ func (r *Recorder) Start(name, rollNumber, cfHandle string) error {
 	r.prevThumb = nil
 	r.lastFullFrameAt = time.Time{}
 	r.lastClipHash = ""
+	r.lastScreenClipHash = ""
 
 	r.launchLoopsLocked()
 	return nil
@@ -415,6 +417,7 @@ func (r *Recorder) Resume(path string) error {
 	r.prevThumb = nil
 	r.lastFullFrameAt = time.Time{}
 	r.lastClipHash = ""
+	r.lastScreenClipHash = ""
 
 	// If the original 140-minute window already elapsed while powered off, seal immediately.
 	if !now.Before(deadline) {
@@ -542,6 +545,7 @@ func (r *Recorder) captureOneScreenshot() {
 	r.mu.Lock()
 	forceFull := r.prevThumb == nil || time.Since(r.lastFullFrameAt) >= forceKeyframeEvery
 	similar := !forceFull && capture.FramesSimilar(r.prevThumb, down)
+	prevScreenClipHash := r.lastScreenClipHash
 	r.mu.Unlock()
 
 	rec := format.Record{
@@ -554,6 +558,29 @@ func (r *Recorder) captureOneScreenshot() {
 		DisplayCount:  len(displays),
 		ActiveWindow:  win.Title,
 		ActiveProcess: win.Process,
+	}
+
+	// Capture live clipboard state on every 5-second frame (deduplicating text between 60s keyframes).
+	if txt, ok := capture.GetClipboardText(); ok && txt != "" {
+		h := format.HashStringSHA256(txt)
+		lines := strings.Count(txt, "\n") + 1
+		rec.ClipboardLen = len(txt)
+		rec.ClipboardLines = lines
+		rec.ClipboardHash = h
+		if h != prevScreenClipHash || forceFull {
+			if len(txt) > format.MaxClipboardBytes {
+				rec.ClipboardText = txt[:format.MaxClipboardBytes]
+			} else {
+				rec.ClipboardText = txt
+			}
+			r.mu.Lock()
+			r.lastScreenClipHash = h
+			r.mu.Unlock()
+		}
+	} else {
+		r.mu.Lock()
+		r.lastScreenClipHash = ""
+		r.mu.Unlock()
 	}
 
 	if similar {
@@ -634,13 +661,10 @@ func (r *Recorder) pollClipboard() {
 		ActiveWindow:   win.Title,
 		ActiveProcess:  win.Process,
 	}
-	// Privacy safeguard: only store full text if multi-line or > 40 chars (code/prompts).
-	if len(txt) > 40 || lines > 1 {
-		if len(txt) > format.MaxClipboardBytes {
-			rec.ClipboardText = txt[:format.MaxClipboardBytes]
-		} else {
-			rec.ClipboardText = txt
-		}
+	if len(txt) > format.MaxClipboardBytes {
+		rec.ClipboardText = txt[:format.MaxClipboardBytes]
+	} else {
+		rec.ClipboardText = txt
 	}
 	_ = w.Append(rec)
 }

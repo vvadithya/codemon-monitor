@@ -55,16 +55,20 @@ type scanSummary struct {
 }
 
 type viewerFrame struct {
-	Index         int      `json:"index"`
-	Seq           uint64   `json:"seq"`
-	WallUTCMs     int64    `json:"wall_utc_ms"`
-	JPEGIndex     int      `json:"jpeg_index"`
-	Unchanged     bool     `json:"unchanged"`
-	Blank         bool     `json:"blank"`
-	DisplayCount  int      `json:"display_count"`
-	ActiveWindow  string   `json:"active_window"`
-	ActiveProcess string   `json:"active_process"`
-	Processes     []string `json:"processes,omitempty"`
+	Index          int      `json:"index"`
+	Seq            uint64   `json:"seq"`
+	WallUTCMs      int64    `json:"wall_utc_ms"`
+	JPEGIndex      int      `json:"jpeg_index"`
+	Unchanged      bool     `json:"unchanged"`
+	Blank          bool     `json:"blank"`
+	DisplayCount   int      `json:"display_count"`
+	ActiveWindow   string   `json:"active_window"`
+	ActiveProcess  string   `json:"active_process"`
+	Processes      []string `json:"processes,omitempty"`
+	ClipboardLen   int      `json:"clipboard_len,omitempty"`
+	ClipboardLines int      `json:"clipboard_lines,omitempty"`
+	ClipboardHash  string   `json:"clipboard_hash,omitempty"`
+	ClipboardText  string   `json:"clipboard_text,omitempty"`
 }
 
 type viewerEvent struct {
@@ -706,6 +710,7 @@ func buildInspection(path string) (*cachedInspection, error) {
 	var events []viewerEvent
 	var lastProcs []string
 	var lastWindow, lastProcess string
+	clipByHash := make(map[string]string)
 
 	audit, err := format.ReadAll(path, func(rec format.Record) error {
 		if rec.ActiveWindow != "" {
@@ -717,6 +722,9 @@ func buildInspection(path string) (*cachedInspection, error) {
 		if len(rec.Processes) > 0 {
 			lastProcs = rec.Processes
 		}
+		if rec.ClipboardHash != "" && rec.ClipboardText != "" {
+			clipByHash[rec.ClipboardHash] = rec.ClipboardText
+		}
 
 		switch rec.Type {
 		case format.TypeScreenshot:
@@ -727,17 +735,25 @@ func buildInspection(path string) (*cachedInspection, error) {
 				jpegs = append(jpegs, cp)
 				jpegIdx = len(jpegs) - 1
 			}
+			clipText := rec.ClipboardText
+			if clipText == "" && rec.ClipboardHash != "" {
+				clipText = clipByHash[rec.ClipboardHash]
+			}
 			frames = append(frames, viewerFrame{
-				Index:         len(frames),
-				Seq:           rec.Seq,
-				WallUTCMs:     rec.WallUTCMs,
-				JPEGIndex:     jpegIdx,
-				Unchanged:     rec.Unchanged,
-				Blank:         rec.Blank,
-				DisplayCount:  rec.DisplayCount,
-				ActiveWindow:  lastWindow,
-				ActiveProcess: lastProcess,
-				Processes:     lastProcs,
+				Index:          len(frames),
+				Seq:            rec.Seq,
+				WallUTCMs:      rec.WallUTCMs,
+				JPEGIndex:      jpegIdx,
+				Unchanged:      rec.Unchanged,
+				Blank:          rec.Blank,
+				DisplayCount:   rec.DisplayCount,
+				ActiveWindow:   lastWindow,
+				ActiveProcess:  lastProcess,
+				Processes:      lastProcs,
+				ClipboardLen:   rec.ClipboardLen,
+				ClipboardLines: rec.ClipboardLines,
+				ClipboardHash:  rec.ClipboardHash,
+				ClipboardText:  clipText,
 			})
 		case format.TypeClipboard:
 			kind := "CLIPBOARD"

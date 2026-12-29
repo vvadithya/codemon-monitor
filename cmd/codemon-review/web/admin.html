@@ -548,10 +548,12 @@
   <aside class="sidebar">
     <div class="tabs">
       <div class="tab active" data-tab="events">Events (<span id="evCount">0</span>)</div>
+      <div class="tab" data-tab="clipboard">Clipboard</div>
       <div class="tab" data-tab="procs">Processes</div>
       <div class="tab" data-tab="audit">Audit</div>
     </div>
     <div id="tab-events" class="panel"></div>
+    <div id="tab-clipboard" class="panel hidden"></div>
     <div id="tab-procs" class="panel hidden"></div>
     <div id="tab-audit" class="panel hidden"></div>
   </aside>
@@ -897,7 +899,22 @@ function showFrame(idx) {
   const utc = new Date(fr.wall_utc_ms).toISOString().substr(11, 8) + "Z";
   document.getElementById("vpBadge").textContent = fmtClock(fr.wall_utc_ms) + "  •  " + utc + (fr.unchanged ? "  •  unchanged" : "") + (fr.blank ? "  •  BLANK" : "");
   document.getElementById("frameLabel").textContent = (FRAME_IDX + 1) + " / " + INS.frames.length;
-  document.getElementById("activeWinBar").innerHTML = "Active: <strong>" + esc(fr.active_process || "?") + "</strong>" + (fr.active_window ? " — " + esc(fr.active_window) : "");
+  const clipSummary = fr.clipboard_len > 0
+    ? "  •  Clipboard: " + fr.clipboard_len + " chars (" + (fr.clipboard_lines || 1) + " line(s))"
+    : "  •  Clipboard: empty";
+  document.getElementById("activeWinBar").innerHTML = "Active: <strong>" + esc(fr.active_process || "?") + "</strong>" + (fr.active_window ? " — " + esc(fr.active_window) : "") + '<span style="color:var(--cyan);">' + esc(clipSummary) + '</span>';
+
+  const clipEl = document.getElementById("tab-clipboard");
+  if (fr.clipboard_len > 0) {
+    const hashShort = fr.clipboard_hash ? fr.clipboard_hash.slice(0, 12) + "…" : "—";
+    clipEl.innerHTML =
+      '<div class="audit-kv"><span>Length</span><span>' + fr.clipboard_len + ' chars</span></div>' +
+      '<div class="audit-kv"><span>Lines</span><span>' + (fr.clipboard_lines || 1) + '</span></div>' +
+      '<div class="audit-kv"><span>SHA-256</span><span>' + esc(hashShort) + '</span></div>' +
+      '<pre class="code" style="max-height:calc(100vh - 280px);">' + esc(fr.clipboard_text || "(text not stored in this frame)") + '</pre>';
+  } else {
+    clipEl.innerHTML = '<div style="color:var(--text-muted);padding:12px 4px;">Clipboard was empty at this frame.</div>';
+  }
 
   const procsEl = document.getElementById("tab-procs");
   if (fr.processes && fr.processes.length) {
@@ -964,7 +981,7 @@ document.querySelectorAll(".tab").forEach(t => {
   t.addEventListener("click", () => {
     document.querySelectorAll(".tab").forEach(x => x.classList.remove("active"));
     t.classList.add("active");
-    ["events", "procs", "audit"].forEach(p => {
+    ["events", "clipboard", "procs", "audit"].forEach(p => {
       document.getElementById("tab-" + p).classList.toggle("hidden", p !== t.dataset.tab);
     });
   });

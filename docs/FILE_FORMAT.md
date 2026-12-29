@@ -65,16 +65,16 @@ Within any continuous run (`mono_ms >= prev_mono_ms`), `codemon-review` compares
 | Type | Frequency | Contents |
 |---|---|---|
 | `HEADER` | Once (`seq = 0`) | `session_id`, `name`, `roll_number`, `cf_handle`, `target_duration_sec` (`8400`), `os`, `arch`, `hostname`, `initial_displays` |
-| `SCREENSHOT` | Every `5s` | Downscaled JPEG (max width `1280px`, quality `55`) of all monitors stitched together, `unchanged` flag (when visually idle; forced full keyframe every `60s`), `blank` flag, `width`, `height`, `display_count`, `active_window`, `active_process` |
-| `CLIPBOARD` | Polled every `1.5s` (logged on change) | `clipboard_len`, `clipboard_lines`, `clipboard_hash` (SHA-256), `active_window`, `active_process`, and `clipboard_text` (privacy rule below) |
+| `SCREENSHOT` | Every `5s` | Downscaled JPEG (max width `1280px`, quality `55`) of all monitors stitched together, `unchanged` flag (forced full keyframe every `60s`), `blank` flag, `width`, `height`, `display_count`, `active_window`, `active_process`, **plus live clipboard snapshot** (`clipboard_len`, `clipboard_lines`, `clipboard_hash`, and deduplicated `clipboard_text` capped at `64 KiB` whenever changed or on 60s keyframes) |
+| `CLIPBOARD` | Polled every `1.5s` (logged on change) | `clipboard_len`, `clipboard_lines`, `clipboard_hash` (SHA-256), `active_window`, `active_process`, and `clipboard_text` (capped at `64 KiB`) |
 | `METADATA` | Every `20s` | `active_window`, `active_process`, deduplicated `processes[]`, `displays[]` |
 | `SESSION_RESUMED` | On crash/power-loss resume | `downtime_sec` since last intact frame, `truncated_bytes` trimmed from incomplete tail |
 | `SESSION_END` | On 140m auto-stop or early stop | `total_frames`, `reason` (`auto_stop_140m`, `manual_stop`) |
 
-### Clipboard Privacy Safeguard
+### Live Clipboard Capture & Deduplication
 
-- Full clipboard text (`clipboard_text`, capped at `64 KiB`) is stored **only** if the copied content is **multi-line** or **longer than 40 characters** (typical code snippets, prompts, or problem statements).
-- Short single-line copies (e.g., passwords, OTPs, short strings) store **only** their character length, line count, and SHA-256 hash.
+- **Every 5-second `SCREENSHOT` frame** records the live clipboard state (`clipboard_len`, `clipboard_lines`, `clipboard_hash`, and `clipboard_text` capped at `64 KiB`). When the clipboard contents are unchanged from the previous 5s frame (and not a 60s keyframe), only the hash/length/line counts are stored to prevent bloating `.cdmn` file size. `codemon-admin.exe` resolves the full text for every frame automatically using `clipboard_hash`.
+- **Rapid changes between 5-second ticks** are additionally captured by the `1.5s` clipboard change poller as `CLIPBOARD` event records.
 
 ---
 
