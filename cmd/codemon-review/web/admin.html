@@ -389,6 +389,7 @@
       READ-ONLY • SECURED
     </span>
     <button id="themeBtn" class="theme-pill" title="Toggle Dark / Light theme">Dark</button>
+    <button id="exportLogsBtn" class="btn btn-secondary btn-sm hidden">Make All Logs (.zip)</button>
     <button id="exportBtn" class="btn btn-secondary btn-sm hidden">Export CSV</button>
     <button id="changeSetupBtn" class="btn btn-secondary btn-sm hidden">Change Folder</button>
     <button id="lockBtn" class="btn btn-danger-ghost btn-sm hidden">Lock &amp; Wipe</button>
@@ -512,6 +513,7 @@
         </div>
       </div>
       <div class="deck-group">
+        <button id="inspLogBtn" class="btn btn-secondary btn-sm">Make Log File</button>
         <button id="prevStuBtn" class="btn btn-secondary btn-sm">‹ Prev</button>
         <button id="nextStuBtn" class="btn btn-secondary btn-sm">Next ›</button>
       </div>
@@ -591,6 +593,7 @@ function showView(name) {
   document.getElementById("dashView").classList.toggle("hidden", name !== "dash");
   document.getElementById("inspectorView").classList.toggle("hidden", name !== "inspector");
   document.getElementById("exportBtn").classList.toggle("hidden", name === "setup");
+  document.getElementById("exportLogsBtn").classList.toggle("hidden", name === "setup");
   document.getElementById("changeSetupBtn").classList.toggle("hidden", name === "setup");
   document.getElementById("lockBtn").classList.toggle("hidden", name === "setup");
   if (name !== "inspector") stopPlay();
@@ -696,6 +699,10 @@ document.getElementById("scanBtn").addEventListener("click", runScan);
 document.getElementById("rescanBtn").addEventListener("click", runScan);
 document.getElementById("changeSetupBtn").addEventListener("click", () => showView("setup"));
 document.getElementById("exportBtn").addEventListener("click", () => { window.location.href = "/api/export.csv"; });
+document.getElementById("exportLogsBtn").addEventListener("click", () => { window.location.href = "/api/export-logs.zip"; });
+document.getElementById("inspLogBtn").addEventListener("click", () => {
+  if (CUR_FILE_IDX >= 0) window.location.href = "/api/export-log/" + CUR_FILE_IDX;
+});
 
 function renderDashboard() {
   const s = SCAN.summary || {};
@@ -767,7 +774,13 @@ function renderTable() {
       '<td>' + (a.large_clipboard_count > 0 ? '<span class="c-warn" style="font-weight:800;">' + a.large_clipboard_count + '</span>' : '0') + '</td>' +
       '<td>' + fmtMB(a.file_size_bytes) + '</td>' +
       '<td><div class="flags-cell">' + (flagPills || '<span class="pill pill-dim">Clean</span>') + more + '</div></td>' +
-      '<td style="text-align:right;"><button class="btn btn-secondary btn-sm">Inspect →</button></td>';
+      '<td style="text-align:right;white-space:nowrap;">' +
+      '<button class="btn btn-secondary btn-sm row-log-btn" style="margin-right:5px;">Log</button>' +
+      '<button class="btn btn-secondary btn-sm">Inspect →</button></td>';
+    tr.querySelector(".row-log-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      window.location.href = "/api/export-log/" + sf.id;
+    });
     tr.addEventListener("click", () => openInspector(sf.id));
     tbody.appendChild(tr);
   });

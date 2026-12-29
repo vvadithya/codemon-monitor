@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
@@ -512,6 +513,94 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 		cw.Flush()
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="audit_report.csv"`)
+		_, _ = w.Write(buf.Bytes())
+	}))
+
+	mux.HandleFunc("/api/export-log/", requireAuthAPI(func(w http.ResponseWriter, r *http.Request) {
+		idStr := strings.TrimPrefix(r.URL.Path, "/api/export-log/")
+		id, err := strconv.Atoi(idStr)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid submission ID"})
+			return
+		}
+		state.mu.Lock()
+		if !state.unlocked {
+			state.mu.Unlock()
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Console is locked; re-enter Contest Key."})
+			return
+		}
+		if id < 0 || id >= len(state.files) {
+			state.mu.Unlock()
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "Submission not found"})
+			return
+		}
+		path := state.files[id].Audit.Path
+		state.mu.Unlock()
+
+		logText, audit, err := format.BuildAILog(path)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+		base := strings.TrimSuffix(audit.Filename, filepath.Ext(audit.Filename))
+		outName := format.SanitizeToken(base) + ".log"
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, outName))
+		_, _ = w.Write([]byte(logText))
+	}))
+
+	mux.HandleFunc("/api/export-logs.zip", requireAuthAPI(func(w http.ResponseWriter, r *http.Request) {
+		state.mu.Lock()
+		if !state.unlocked {
+			state.mu.Unlock()
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Console is locked; re-enter Contest Key."})
+			return
+		}
+		folder := state.folder
+		files := make([]scannedFile, len(state.files))
+		copy(files, state.files)
+		state.mu.Unlock()
+
+		if len(files) == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "No scanned submissions to export."})
+			return
+		}
+
+		var buf bytes.Buffer
+		zw := zip.NewWriter(&buf)
+		results := make([]*format.AuditResult, 0, len(files))
+		usedNames := make(map[string]int)
+
+		for _, sf := range files {
+			logText, audit, err := format.BuildAILog(sf.Audit.Path)
+			if err != nil {
+				results = append(results, sf.Audit)
+				continue
+			}
+			results = append(results, audit)
+			base := format.SanitizeToken(strings.TrimSuffix(audit.Filename, filepath.Ext(audit.Filename)))
+			name := base + ".log"
+			if n := usedNames[name]; n > 0 {
+				name = fmt.Sprintf("%s_%d.log", base, n+1)
+			}
+			usedNames[name]++
+			zf, err := zw.Create(name)
+			if err != nil {
+				continue
+			}
+			_, _ = zf.Write([]byte(logText))
+		}
+
+		if ov, err := zw.Create("00_CONTEST_OVERVIEW.log"); err == nil {
+			_, _ = ov.Write([]byte(format.BuildContestOverviewLog(folder, results)))
+		}
+		if err := zw.Close(); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", `attachment; filename="codemon_ai_logs.zip"`)
 		_, _ = w.Write(buf.Bytes())
 	}))
 

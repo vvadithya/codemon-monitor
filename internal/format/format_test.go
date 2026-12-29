@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -449,5 +450,95 @@ func TestEnsureFilePresentRecovery(t *testing.T) {
 	}
 	if res.TamperAlertCount != 1 || res.TotalScreenshots != 1 {
 		t.Fatalf("unexpected counts after recovery: alerts=%d screenshots=%d", res.TamperAlertCount, res.TotalScreenshots)
+	}
+}
+
+func TestBuildAILog(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "25CSAOA56_LogTest_logcp.cdmn")
+
+	now := time.Now().UTC().UnixMilli()
+	w, err := Create(path, Record{
+		WallUTCMs:  now,
+		Name:       "LogTest",
+		RollNumber: "25CSAOA56",
+		CFHandle:   "logcp",
+		OS:         "windows",
+		Arch:       "amd64",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := w.Append(Record{
+		Type:          TypeMetadata,
+		WallUTCMs:     now + 1000,
+		MonoMs:        1000,
+		ActiveProcess: "code.exe",
+		ActiveWindow:  "sol.cpp - VS Code",
+		Processes:     []string{"code.exe", "explorer.exe"},
+	}); err != nil {
+		t.Fatalf("Append meta 1: %v", err)
+	}
+	if err := w.Append(Record{
+		Type:           TypeScreenshot,
+		WallUTCMs:      now + 5000,
+		MonoMs:         5000,
+		JPEGBytes:      []byte("SECRET_JPEG_BINARY_MARKER_XYZ"),
+		ActiveProcess:  "chrome.exe",
+		ActiveWindow:   "Codeforces Round",
+		ClipboardLen:   28,
+		ClipboardLines: 1,
+		ClipboardHash:  HashStringSHA256("for(int i=0;i<n;i++) cin>>a;"),
+		ClipboardText:  "for(int i=0;i<n;i++) cin>>a;",
+	}); err != nil {
+		t.Fatalf("Append screenshot: %v", err)
+	}
+	if err := w.Append(Record{
+		Type:          TypeMetadata,
+		WallUTCMs:     now + 20000,
+		MonoMs:        20000,
+		ActiveProcess: "chrome.exe",
+		ActiveWindow:  "Codeforces Round",
+		Processes:     []string{"code.exe", "explorer.exe", "discord.exe"},
+	}); err != nil {
+		t.Fatalf("Append meta 2: %v", err)
+	}
+	if err := w.Append(Record{
+		Type:        TypeTamperAlert,
+		WallUTCMs:   now + 22000,
+		MonoMs:      22000,
+		AlertReason: "EXECUTABLE_DELETED_MID_RECORDING",
+	}); err != nil {
+		t.Fatalf("Append tamper alert: %v", err)
+	}
+	if err := w.Seal("auto_stop_140m", now+25000, 25000); err != nil {
+		t.Fatalf("Seal: %v", err)
+	}
+	t.Cleanup(func() { makeWritable(path) })
+
+	logText, audit, err := BuildAILog(path)
+	if err != nil {
+		t.Fatalf("BuildAILog: %v", err)
+	}
+	if audit == nil || !audit.ChainValid || !audit.SignatureValid {
+		t.Fatalf("expected valid signed audit, got %+v", audit)
+	}
+	for _, want := range []string{
+		"=== CODEMON FORENSIC AUDIT LOG ===",
+		"=== ACTIVE WINDOW TIME BREAKDOWN ===",
+		"=== PROCESS ACTIVITY ===",
+		"=== CHRONOLOGICAL EVENT TIMELINE ===",
+		"25CSAOA56",
+		"WINDOW_SWITCH",
+		"discord.exe",
+		"for(int i=0;i<n;i++) cin>>a;",
+		"TAMPER_ALERT reason=EXECUTABLE_DELETED_MID_RECORDING",
+	} {
+		if !strings.Contains(logText, want) {
+			t.Fatalf("expected AI log to contain %q\n---LOG---\n%s", want, logText)
+		}
+	}
+	if strings.Contains(logText, "SECRET_JPEG_BINARY_MARKER_XYZ") {
+		t.Fatalf("AI log must NOT contain raw JPEG bytes!")
 	}
 }

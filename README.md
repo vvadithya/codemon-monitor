@@ -85,7 +85,7 @@ Double-click **`dist/codemon-admin.exe`** to open the single-page Admin Console 
 
 1. Enter the full view-only **Contest Key** (`<aes>:<pub>`) from `.contest-key` *(required — `codemon-admin.exe` has no key baked in and is strictly read-only)*.
 2. Click **Browse…** to select the folder containing `.cdmn` files (any non-`.cdmn` files are ignored automatically).
-3. Click **Scan & Analyze Folder**, filter/sort flagged submissions, export CSV, and click **Inspect →** on any row to open the interactive timeline player on the same page.
+3. Click **Scan & Analyze Folder**, filter/sort flagged submissions, export CSV, click **Make All Logs (.zip)** / **Log** / **Make Log File** for compact text-only `.log` files optimized for AI review (zero screenshots), and click **Inspect →** on any row to open the interactive timeline player on the same page.
 
 *(Optional CLI shortcuts also work: `.\dist\codemon-admin.exe audit C:\path\to\submissions` or `.\dist\codemon-admin.exe view C:\path\to\file.cdmn`.)*
 
