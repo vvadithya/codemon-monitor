@@ -388,7 +388,7 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 			return
 		}
 		if !format.HasEmbeddedKey() && strings.TrimSpace(req.ContestKey) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Contest Key is required. Paste the 64-character hex key from your .contest-key file."})
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Contest Key is required. Paste the full '<64-hex AES>:<64-hex Ed25519 public key>' from your .contest-key file."})
 			return
 		}
 		if err := format.SetRuntimeKey(req.ContestKey); err != nil {
@@ -402,12 +402,15 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 			return
 		}
 
-		// If every .cdmn file failed AES-GCM decryption on frame 0 (seq 0),
+		// If every .cdmn file failed AES-GCM decryption or Ed25519 signature verification at seq 0,
 		// count a failed key attempt and return 401 (or 429 after 5 consecutive failures).
 		if summary.TotalFiles > 0 && summary.ChainValidCount == 0 {
 			allDecryptFailed := true
 			for _, sf := range files {
-				if sf.Audit.ChainValid || !strings.Contains(sf.Audit.ChainError, "frame decryption/authentication failed at seq 0") {
+				ce := sf.Audit.ChainError
+				sigFail := strings.Contains(ce, format.ErrBadSignature.Error()+" at seq 0") || strings.Contains(ce, "missing Ed25519 verify public key")
+				decFail := strings.Contains(ce, format.ErrDecrypt.Error()+" at seq 0")
+				if sf.Audit.ChainValid || (!sigFail && !decFail) {
 					allDecryptFailed = false
 					break
 				}
@@ -469,10 +472,10 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 		cw := csv.NewWriter(&buf)
 		_ = cw.Write([]string{
 			"filename", "roll_number", "name", "cf_handle", "filename_match",
-			"chain_valid", "sealed", "unclean_shutdown", "duration_min", "max_gap_sec",
-			"clock_skew", "resume_count", "screenshots", "blank_pct",
-			"large_pastes", "total_clipboard_events", "file_size_mb",
-			"top_active_windows", "flags",
+			"chain_valid", "signed", "signature_valid", "sealed", "unclean_shutdown",
+			"duration_min", "max_gap_sec", "clock_skew", "resume_count",
+			"screenshots", "blank_pct", "large_pastes", "total_clipboard_events",
+			"file_size_mb", "file_sha256", "top_active_windows", "flags",
 		})
 		for _, sf := range files {
 			res := sf.Audit
@@ -483,6 +486,8 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 				sanitizeCSVCell(res.CFHandle),
 				strconv.FormatBool(res.FilenameMatches),
 				strconv.FormatBool(res.ChainValid),
+				strconv.FormatBool(res.Signed),
+				strconv.FormatBool(res.SignatureValid),
 				strconv.FormatBool(res.Sealed),
 				strconv.FormatBool(res.UncleanShutdown),
 				fmt.Sprintf("%.2f", res.DurationSec/60.0),
@@ -494,6 +499,7 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 				strconv.Itoa(res.LargeClipboardCount),
 				strconv.Itoa(res.TotalClipboardEvents),
 				fmt.Sprintf("%.2f", float64(res.FileSizeBytes)/(1024*1024)),
+				sanitizeCSVCell(res.FileSHA256),
 				sanitizeCSVCell(strings.Join(res.TopApps, " | ")),
 				sanitizeCSVCell(strings.Join(res.Flags, "; ")),
 			})
@@ -815,10 +821,10 @@ func runCLIAudit(dir string) error {
 	defer cw.Flush()
 	_ = cw.Write([]string{
 		"filename", "roll_number", "name", "cf_handle", "filename_match",
-		"chain_valid", "sealed", "unclean_shutdown", "duration_min", "max_gap_sec",
-		"clock_skew", "resume_count", "screenshots", "blank_pct",
-		"large_pastes", "total_clipboard_events", "file_size_mb",
-		"top_active_windows", "flags",
+		"chain_valid", "signed", "signature_valid", "sealed", "unclean_shutdown",
+		"duration_min", "max_gap_sec", "clock_skew", "resume_count",
+		"screenshots", "blank_pct", "large_pastes", "total_clipboard_events",
+		"file_size_mb", "file_sha256", "top_active_windows", "flags",
 	})
 	fmt.Printf("%-32s %-11s %-6s %-7s %-6s %-8s %s\n", "FILE", "ROLL", "CHAIN", "DUR(m)", "BLANK", "PASTES", "FLAGS")
 	fmt.Println(strings.Repeat("-", 96))
@@ -840,12 +846,14 @@ func runCLIAudit(dir string) error {
 			sanitizeCSVCell(res.Name),
 			sanitizeCSVCell(res.CFHandle),
 			strconv.FormatBool(res.FilenameMatches), strconv.FormatBool(res.ChainValid),
+			strconv.FormatBool(res.Signed), strconv.FormatBool(res.SignatureValid),
 			strconv.FormatBool(res.Sealed), strconv.FormatBool(res.UncleanShutdown),
 			fmt.Sprintf("%.2f", res.DurationSec/60.0), fmt.Sprintf("%.1f", res.MaxGapSec),
 			strconv.FormatBool(res.ClockSkewDetected), strconv.Itoa(res.ResumeCount),
 			strconv.Itoa(res.TotalScreenshots), fmt.Sprintf("%.1f", res.BlankPct),
 			strconv.Itoa(res.LargeClipboardCount), strconv.Itoa(res.TotalClipboardEvents),
 			fmt.Sprintf("%.2f", float64(res.FileSizeBytes)/(1024*1024)),
+			sanitizeCSVCell(res.FileSHA256),
 			sanitizeCSVCell(strings.Join(res.TopApps, " | ")),
 			sanitizeCSVCell(strings.Join(res.Flags, "; ")),
 		})

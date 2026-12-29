@@ -1,7 +1,9 @@
 package format
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -19,11 +21,15 @@ type GapEvent struct {
 	Resumed    bool    `json:"resumed"`
 }
 
-// AuditResult summarizes integrity and activity metrics for one .cdmn archive.
+// AuditResult summarizes integrity, cryptographic signature, and activity metrics for one .cdmn archive.
 type AuditResult struct {
 	Path                 string     `json:"path"`
 	Filename             string     `json:"filename"`
 	FileSizeBytes        int64      `json:"file_size_bytes"`
+	FileSHA256           string     `json:"file_sha256"`
+	FormatVersion        int        `json:"format_version"`
+	Signed               bool       `json:"signed"`
+	SignatureValid       bool       `json:"signature_valid"`
 	Name                 string     `json:"name"`
 	RollNumber           string     `json:"roll_number"`
 	CFHandle             string     `json:"cf_handle"`
@@ -61,20 +67,37 @@ type AuditResult struct {
 	FinalChainHash       string     `json:"final_chain_hash"`
 }
 
-// ReadAll streams every valid record in path through fn (which may be nil) and
-// returns the computed AuditResult.
+func computeFileSHA256(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// ReadAll opens path strictly READ-ONLY, streams every valid record through fn (may be nil),
+// verifies AES-256-GCM tags, SHA-256 hash chain, and Ed25519 digital signatures (on CDMN\x02).
 func ReadAll(path string, fn func(Record) error) (*AuditResult, error) {
 	res := &AuditResult{
-		Path:       path,
-		Filename:   filepath.Base(path),
-		ChainValid: true,
+		Path:           path,
+		Filename:       filepath.Base(path),
+		ChainValid:     true,
+		SignatureValid: true,
+		FileSHA256:     computeFileSHA256(path),
 	}
 
 	aead, err := newAEAD()
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(path)
+	verifyPub, hasVerifyPub := VerifyPublicKey()
+
+	f, err := os.Open(path) // strictly read-only
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +110,7 @@ func ReadAll(path string, fn func(Record) error) (*AuditResult, error) {
 	res.FileSizeBytes = st.Size()
 	if st.Size() < int64(len(Magic)) {
 		res.ChainValid = false
+		res.SignatureValid = false
 		res.ChainError = ErrBadMagic.Error()
 		res.Flags = append(res.Flags, "BAD_MAGIC")
 		return res, nil
@@ -95,15 +119,49 @@ func ReadAll(path string, fn func(Record) error) (*AuditResult, error) {
 	magicBuf := make([]byte, len(Magic))
 	if _, err := io.ReadFull(f, magicBuf); err != nil {
 		res.ChainValid = false
+		res.SignatureValid = false
 		res.ChainError = err.Error()
 		res.Flags = append(res.Flags, "READ_ERROR")
 		return res, nil
 	}
-	if string(magicBuf) != Magic {
+
+	var isV2 bool
+	switch string(magicBuf) {
+	case Magic:
+		isV2 = true
+		res.FormatVersion = 2
+		res.Signed = true
+	case MagicV1:
+		isV2 = false
+		res.FormatVersion = 1
+		res.Signed = false
+		// Anti-downgrade: if admin provided an Ed25519 verify key, reject unsigned v1 files.
+		if HasRuntimeVerifyKey() {
+			res.ChainValid = false
+			res.SignatureValid = false
+			res.ChainError = "unsigned v1 file rejected (expected Ed25519-signed CDMN v2)"
+			res.Flags = append(res.Flags, "UNSIGNED_DOWNGRADE")
+			return res, nil
+		}
+		res.SignatureValid = false
+	default:
 		res.ChainValid = false
+		res.SignatureValid = false
 		res.ChainError = ErrBadMagic.Error()
 		res.Flags = append(res.Flags, "BAD_MAGIC")
 		return res, nil
+	}
+
+	sigExtra := int64(0)
+	if isV2 {
+		sigExtra = SignatureSize
+		if !hasVerifyPub {
+			res.ChainValid = false
+			res.SignatureValid = false
+			res.ChainError = "missing Ed25519 verify public key (paste the full <aes>:<pub> key from .contest-key)"
+			res.Flags = append(res.Flags, "SIGNATURE_INVALID")
+			return res, nil
+		}
 	}
 
 	var (
@@ -134,14 +192,15 @@ func ReadAll(path string, fn func(Record) error) (*AuditResult, error) {
 			res.ChainError = fmt.Sprintf("invalid frame length %d at offset %d", payloadLen, offset)
 			break
 		}
-		if remaining < 4+int64(payloadLen) {
+		totalLen := 4 + int64(payloadLen) + sigExtra
+		if remaining < totalLen {
 			// Truncated trailing frame (e.g., power cut before resume).
 			res.UncleanShutdown = true
 			res.TrailingCorruptBytes = remaining
 			break
 		}
 
-		raw := make([]byte, 4+payloadLen)
+		raw := make([]byte, totalLen)
 		copy(raw[:4], lenBuf)
 		if _, err := io.ReadFull(f, raw[4:]); err != nil {
 			res.UncleanShutdown = true
@@ -149,9 +208,19 @@ func ReadAll(path string, fn func(Record) error) (*AuditResult, error) {
 			break
 		}
 
-		rec, err := decodeFrame(aead, raw[4:])
+		bodyEnd := 4 + int64(payloadLen)
+		if isV2 {
+			if err := verifyFrameSignature(verifyPub, raw[:bodyEnd], raw[bodyEnd:]); err != nil {
+				res.ChainValid = false
+				res.SignatureValid = false
+				res.ChainError = fmt.Sprintf("%s at seq %d (offset %d)", ErrBadSignature.Error(), expectSeq, offset)
+				res.Flags = append(res.Flags, "SIGNATURE_INVALID")
+				break
+			}
+		}
+
+		rec, err := decodeFrame(aead, raw[4:bodyEnd])
 		if err != nil {
-			// Mid-file or tampered frame is a hard chain failure.
 			res.ChainValid = false
 			res.ChainError = fmt.Sprintf("%s at seq %d (offset %d)", err.Error(), expectSeq, offset)
 			break
@@ -200,7 +269,6 @@ func ReadAll(path string, fn func(Record) error) (*AuditResult, error) {
 					AfterSeq:   prevRec.Seq,
 				})
 			}
-			// Within the same continuous run (MonoMs >= prevRec.MonoMs), compare wall delta vs mono delta.
 			if rec.MonoMs >= prevRec.MonoMs {
 				wallDelta := float64(rec.WallUTCMs-prevRec.WallUTCMs) / 1000.0
 				monoDelta := float64(rec.MonoMs-prevRec.MonoMs) / 1000.0
@@ -323,7 +391,6 @@ func ReadAll(path string, fn func(Record) error) (*AuditResult, error) {
 		res.TopApps = append(res.TopApps, pairs[i].k)
 	}
 
-	// Build summary flags (neutral factual flags — no hardcoded banned apps).
 	if !res.ChainValid {
 		res.Flags = append(res.Flags, "BROKEN_CHAIN")
 	}
@@ -361,7 +428,7 @@ func ReadAll(path string, fn func(Record) error) (*AuditResult, error) {
 	return res, nil
 }
 
-// AuditFile audits a single .cdmn file without holding JPEGs in memory.
+// AuditFile audits a single .cdmn file strictly read-only without holding JPEGs in memory.
 func AuditFile(path string) (*AuditResult, error) {
 	return ReadAll(path, nil)
 }
@@ -376,6 +443,8 @@ func PeekSession(path string) (ResumeInfo, error) {
 	if err != nil {
 		return info, err
 	}
+	verifyPub, _ := VerifyPublicKey()
+
 	f, err := os.Open(path)
 	if err != nil {
 		return info, err
@@ -390,8 +459,23 @@ func PeekSession(path string) (ResumeInfo, error) {
 		return info, ErrBadMagic
 	}
 	magicBuf := make([]byte, len(Magic))
-	if _, err := io.ReadFull(f, magicBuf); err != nil || string(magicBuf) != Magic {
+	if _, err := io.ReadFull(f, magicBuf); err != nil {
 		return info, ErrBadMagic
+	}
+	var isV2 bool
+	switch string(magicBuf) {
+	case Magic:
+		isV2 = true
+		info.FormatVersion = 2
+	case MagicV1:
+		isV2 = false
+		info.FormatVersion = 1
+	default:
+		return info, ErrBadMagic
+	}
+	sigExtra := int64(0)
+	if isV2 {
+		sigExtra = SignatureSize
 	}
 
 	offset := int64(len(Magic))
@@ -407,15 +491,22 @@ func PeekSession(path string) (ResumeInfo, error) {
 			break
 		}
 		payloadLen := binary.BigEndian.Uint32(lenBuf)
-		if payloadLen == 0 || payloadLen > MaxFrameLen || st.Size()-offset < 4+int64(payloadLen) {
+		totalLen := 4 + int64(payloadLen) + sigExtra
+		if payloadLen == 0 || payloadLen > MaxFrameLen || st.Size()-offset < totalLen {
 			break
 		}
-		raw := make([]byte, 4+payloadLen)
+		raw := make([]byte, totalLen)
 		copy(raw[:4], lenBuf)
 		if _, err := io.ReadFull(f, raw[4:]); err != nil {
 			break
 		}
-		rec, err := decodeFrame(aead, raw[4:])
+		bodyEnd := 4 + int64(payloadLen)
+		if isV2 {
+			if err := verifyFrameSignature(verifyPub, raw[:bodyEnd], raw[bodyEnd:]); err != nil {
+				break
+			}
+		}
+		rec, err := decodeFrame(aead, raw[4:bodyEnd])
 		if err != nil || rec.Seq != expectSeq || rec.PrevHash != expectPrev {
 			break
 		}

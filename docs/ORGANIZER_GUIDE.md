@@ -14,10 +14,10 @@ Make sure Go is installed, then from the repository root run:
 
 What this script does:
 
-1. Generates a fresh 32-byte (AES-256) contest encryption key in **`.contest-key`** *(if it does not already exist)*.
-   - **CRITICAL:** Never commit `.contest-key` to GitHub and never share it with participants.
-   - Keep a backup of `.contest-key` until contest judging is complete — enter this 64-character hex key inside **`codemon-admin.exe`** (or keep it on the build machine when building `codemon-admin.exe`) to decrypt participant submissions.
-   - To rotate to a brand-new key for a future contest, run `.\scripts\build.ps1 -NewKey`.
+1. Generates a paired key set via `scripts/keygen.go` *(if missing or legacy unsigned format)*:
+   - **`.contest-key`** (`<64-hex AES-256>:<64-hex Ed25519 PUBLIC verify key>`): **view-only admin key** to paste into `codemon-admin.exe`. Admins can decrypt and verify everything, **never modify or re-sign** any `.cdmn` file.
+   - **`.contest-sign.key`** (`<128-hex Ed25519 PRIVATE signing key>`): embedded **only** inside participant binaries (`codemon-*`). **CRITICAL:** Never commit either file to GitHub, and **never share `.contest-sign.key` with admins**.
+   - To rotate to a brand-new keypair for a future contest, run `.\scripts\build.ps1 -NewKey`.
 2. Embeds clean Windows PE metadata (`cmd/codemon/winres/winres.json`) using `go-winres` to reduce Microsoft Defender false-positive heuristics.
 3. Cross-compiles pure-Go (`CGO_ENABLED=0`) standalone binaries into `dist/`:
    - `dist/codemon-windows-amd64.exe`
@@ -92,7 +92,7 @@ Download all uploaded `.cdmn` files into one folder (e.g., `C:\contest\submissio
 
 Double-click **`dist\codemon-admin.exe`** — your browser will open the **CodeMon Admin** console automatically:
 
-1. **Enter Contest Key:** Paste the 64-character hex key from your contest's `.contest-key` file *(required — `codemon-admin.exe` has **no** contest key baked in)*.
+1. **Enter Contest Key:** Paste the full view-only key (`<aes>:<pub>`) from your contest's `.contest-key` file *(required — `codemon-admin.exe` has **no** keys baked in, opens `.cdmn` files strictly read-only, and cannot modify or re-sign anything)*.
 2. **Choose Submissions Folder:** Click **Browse…** to pick the folder containing `.cdmn` files (or paste the folder path directly).
 3. **Scan & Analyze Folder:** View KPI cards (`Submissions`, `Chain Valid`, `Flagged`, `Large Pastes`), search by roll/name/handle, filter by chip (`All`, `Flagged`, `Broken Chain`, `Resumed`, `Large Pastes`), sort columns, and click **Export CSV** to download `audit_report.csv`.
 4. **Inspect Any Submission Inline:** Click **Inspect →** on any row to open the interactive timeline player on the **same page** (with **← Back** and **‹ Prev / Next ›** buttons):
@@ -106,6 +106,7 @@ Double-click **`dist\codemon-admin.exe`** — your browser will open the **CodeM
 
 `codemon-admin.exe` enforces local security hardening by default:
 
+- **Strict read-only & asymmetric tamper-proofing:** `codemon-admin.exe` opens `.cdmn` files strictly read-only (`os.Open`), exposes zero edit/delete endpoints, and verifies per-frame **Ed25519 digital signatures** using only the public key in `.contest-key` (anti-downgrade rejects unsigned v1 files with `UNSIGNED_DOWNGRADE`). Even an admin cannot alter or re-sign a single frame.
 - **One-time launch token + `HttpOnly; SameSite=Strict` session cookie:** only the browser launched via the console URL can access the UI/API (token is stripped from the URL bar after login).
 - **Anti-DNS-rebinding & CSRF protection:** strict `Host` header check, `Origin` check, and per-session `X-CSRF-Token` required on every `POST` request.
 - **OWASP response headers:** strict `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` (decrypted frames are never cached to disk).

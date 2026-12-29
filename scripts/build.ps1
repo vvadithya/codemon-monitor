@@ -17,20 +17,33 @@ Push-Location $root
 
 try {
     $keyFile = Join-Path $root ".contest-key"
-    if ($NewKey -or -not (Test-Path $keyFile)) {
-        $bytes = New-Object byte[] 32
-        $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-        $rng.GetBytes($bytes)
-        $hexKey = ($bytes | ForEach-Object { $_.ToString("x2") }) -join ""
-        Set-Content -Path $keyFile -Value $hexKey -NoNewline -Encoding ASCII
-        Write-Host "Generated new AES-256 contest key in .contest-key (KEEP THIS PRIVATE!)" -ForegroundColor Yellow
+    $signKeyFile = Join-Path $root ".contest-sign.key"
+    $needsNewKey = $NewKey -or (-not (Test-Path $keyFile)) -or (-not (Test-Path $signKeyFile))
+    if (-not $needsNewKey) {
+        $existingKey = (Get-Content -Path $keyFile -Raw).Trim()
+        if ($existingKey -notmatch "^[0-9a-fA-F]{64}:[0-9a-fA-F]{64}$") {
+            Write-Host "Existing .contest-key uses legacy unsigned format; upgrading to signed AES-256 + Ed25519 keypair..." -ForegroundColor Yellow
+            $needsNewKey = $true
+        }
     }
-    $key = (Get-Content -Path $keyFile -Raw).Trim()
-    if ($key.Length -ne 64) {
-        throw ".contest-key must contain exactly 64 hex characters (32 bytes)."
+    if ($needsNewKey) {
+        $env:GOOS = "windows"; $env:GOARCH = "amd64"; $env:CGO_ENABLED = "0"
+        & go run ./scripts/keygen.go
+        if ($LASTEXITCODE -ne 0) { throw "keygen failed" }
     }
 
-    Write-Host "Using AES-256 contest key from .contest-key (keep this private to share with organizers using codemon-admin.exe)." -ForegroundColor Yellow
+    $adminKey = (Get-Content -Path $keyFile -Raw).Trim()
+    $parts = $adminKey.Split(":")
+    if ($parts.Length -ne 2 -or $parts[0].Length -ne 64 -or $parts[1].Length -ne 64) {
+        throw ".contest-key must be '<64-hex AES-256>:<64-hex Ed25519 public key>'."
+    }
+    $aesHex = $parts[0]
+    $signPrivHex = (Get-Content -Path $signKeyFile -Raw).Trim()
+    if ($signPrivHex.Length -ne 128) {
+        throw ".contest-sign.key must contain exactly 128 hex characters (64-byte Ed25519 private key)."
+    }
+
+    Write-Host "Using paired AES-256 + Ed25519 contest keys (.contest-key for read-only admins, .contest-sign.key ONLY in participant binaries)." -ForegroundColor Yellow
 
     $dist = Join-Path $root "dist"
     New-Item -ItemType Directory -Force -Path $dist | Out-Null
@@ -39,7 +52,7 @@ try {
     Remove-Item -Path (Join-Path $dist "codemon-review.exe") -Force -ErrorAction SilentlyContinue
     Remove-Item -Path (Join-Path $dist "codemon-review.exe~") -Force -ErrorAction SilentlyContinue
 
-    $ldflags = "-s -w -X github.com/vvadithya/codemon-monitor/internal/format.secretKeyHex=$key"
+    $ldflags = "-s -w -X github.com/vvadithya/codemon-monitor/internal/format.secretKeyHex=$aesHex -X github.com/vvadithya/codemon-monitor/internal/format.signPrivKeyHex=$signPrivHex"
 
     # Embed Windows PE metadata (reduces Microsoft Defender heuristics).
     if (Get-Command go-winres -ErrorAction SilentlyContinue) {

@@ -4,7 +4,7 @@ An offline, cross-platform proctoring and post-contest review suite built for 14
 
 - **100% Offline:** No server, database, or live internet connection required during the contest.
 - **Zero Participant Dependencies:** Compiles to a single standalone Go executable for **Windows**, **macOS (Apple Silicon & Intel)**, and **Linux**.
-- **Tamper-Evident Custom Format (`.cdmn`):** Append-only, `fsync`'d every frame, encrypted with **AES-256-GCM** and linked by a **SHA-256 hash chain** with dual wall-clock + monotonic timestamps.
+- **Tamper-Proof Custom Format (`CDMN\x02` `.cdmn`):** Append-only, `fsync`'d every frame, encrypted with **AES-256-GCM**, chained with **SHA-256**, and **signed per-frame with Ed25519** (sealed files are also locked read-only `0444`). Even an admin with `codemon-admin.exe` + `.contest-key` can **only view** — never modify or re-sign — any recording.
 - **Crash & Power-Loss Resilient:** If the console window is closed, the app crashes, or a laptop loses power, restarting automatically forces resuming the unfinished `.cdmn` file inside the **same file** until the original 140-minute deadline (no early-stop button, and two `.cdmn` files cannot be combined).
 - **Lightweight Storage:** Downscaled JPEG (`1280px` max width, quality `55`) of all monitors with idle-frame deduplication — typically **40–90 MB** for 140 minutes, saved directly to the participant's **`Downloads`** folder.
 - **Minimal Local Web GUI:** Simple browser-based UI with **Name**, **Roll Number (confirmed)**, **Codeforces Handle**, a mandatory **live screenshot preview test**, a `02:20:00` countdown timer, and strict **140-minute auto-stop**.
@@ -83,7 +83,7 @@ This generates a private AES-256 key in `.contest-key` (gitignored — **do not 
 
 Double-click **`dist/codemon-admin.exe`** to open the single-page Admin Console in your browser:
 
-1. Enter the **64-character hex Contest Key** from `.contest-key` *(required — `codemon-admin.exe` has no key baked in)*.
+1. Enter the full view-only **Contest Key** (`<aes>:<pub>`) from `.contest-key` *(required — `codemon-admin.exe` has no key baked in and is strictly read-only)*.
 2. Click **Browse…** to select the folder containing `.cdmn` files (any non-`.cdmn` files are ignored automatically).
 3. Click **Scan & Analyze Folder**, filter/sort flagged submissions, export CSV, and click **Inspect →** on any row to open the interactive timeline player on the same page.
 

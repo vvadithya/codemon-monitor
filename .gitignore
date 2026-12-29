@@ -10,6 +10,7 @@
 
 # Contest secrets & recordings (NEVER commit!)
 .contest-key
+.contest-sign.key
 *.cdmn
 audit_report.csv
 *.lock

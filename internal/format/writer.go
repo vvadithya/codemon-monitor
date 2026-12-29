@@ -2,6 +2,7 @@ package format
 
 import (
 	"crypto/cipher"
+	"crypto/ed25519"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -10,12 +11,13 @@ import (
 	"sync"
 )
 
-// Writer provides crash-safe, append-only, fsync'd writes to a .cdmn file.
+// Writer provides crash-safe, append-only, fsync'd, Ed25519-signed writes to a CDMN\x02 file.
 type Writer struct {
 	mu       sync.Mutex
 	file     *os.File
 	path     string
 	aead     cipher.AEAD
+	signKey  ed25519.PrivateKey
 	seq      uint64
 	lastHash string
 	frames   uint64
@@ -33,12 +35,17 @@ type ResumeInfo struct {
 	TruncatedBytes int64
 	AlreadySealed  bool
 	ValidOffset    int64
+	FormatVersion  int
 }
 
-// Create creates a brand-new .cdmn archive, writes the Magic header and HEADER record,
-// and fsyncs to disk.
+// Create creates a brand-new signed CDMN\x02 archive, writes the Magic header and signed
+// HEADER record, and fsyncs to disk.
 func Create(path string, header Record) (*Writer, error) {
 	aead, err := newAEAD()
+	if err != nil {
+		return nil, err
+	}
+	signKey, err := SigningKey()
 	if err != nil {
 		return nil, err
 	}
@@ -54,6 +61,7 @@ func Create(path string, header Record) (*Writer, error) {
 		file:     f,
 		path:     path,
 		aead:     aead,
+		signKey:  signKey,
 		seq:      0,
 		lastHash: GenesisHash,
 	}
@@ -71,9 +79,9 @@ func Create(path string, header Record) (*Writer, error) {
 	return w, nil
 }
 
-// OpenForResume validates all intact frames in an existing .cdmn file, truncates any
-// partial trailing bytes left by a crash or sudden power cut, and returns a Writer
-// positioned to continue the SHA-256 hash chain inside the same file.
+// OpenForResume validates all intact frames (including Ed25519 signatures on v2 files),
+// truncates any partial trailing bytes left by a crash or sudden power cut, and returns
+// a Writer positioned to continue signing and chaining inside the same file.
 func OpenForResume(path string) (*Writer, ResumeInfo, error) {
 	var info ResumeInfo
 	info.Path = path
@@ -82,6 +90,12 @@ func OpenForResume(path string) (*Writer, ResumeInfo, error) {
 	if err != nil {
 		return nil, info, err
 	}
+	signKey, err := SigningKey()
+	if err != nil {
+		return nil, info, err
+	}
+	verifyPub, _ := VerifyPublicKey()
+
 	f, err := os.OpenFile(path, os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, info, err
@@ -102,7 +116,15 @@ func OpenForResume(path string) (*Writer, ResumeInfo, error) {
 		f.Close()
 		return nil, info, err
 	}
-	if string(magicBuf) != Magic {
+	var isV2 bool
+	switch string(magicBuf) {
+	case Magic:
+		isV2 = true
+		info.FormatVersion = 2
+	case MagicV1:
+		isV2 = false
+		info.FormatVersion = 1
+	default:
 		f.Close()
 		return nil, info, ErrBadMagic
 	}
@@ -116,10 +138,14 @@ func OpenForResume(path string) (*Writer, ResumeInfo, error) {
 		hasHeader   bool
 	)
 
+	sigExtra := int64(0)
+	if isV2 {
+		sigExtra = SignatureSize
+	}
+
 	lenBuf := make([]byte, 4)
 	for offset < fileSize {
 		if fileSize-offset < 4 {
-			// Truncated length prefix at tail (power cut mid-write).
 			break
 		}
 		if _, err := io.ReadFull(f, lenBuf); err != nil {
@@ -129,18 +155,24 @@ func OpenForResume(path string) (*Writer, ResumeInfo, error) {
 		if payloadLen == 0 || payloadLen > MaxFrameLen {
 			break
 		}
-		if fileSize-offset < 4+int64(payloadLen) {
-			// Partial trailing frame body (power cut mid-write).
+		totalLen := 4 + int64(payloadLen) + sigExtra
+		if fileSize-offset < totalLen {
+			// Partial trailing frame (power cut mid-write).
 			break
 		}
-		raw := make([]byte, 4+payloadLen)
+		raw := make([]byte, totalLen)
 		copy(raw[:4], lenBuf)
 		if _, err := io.ReadFull(f, raw[4:]); err != nil {
 			break
 		}
-		rec, err := decodeFrame(aead, raw[4:])
+		bodyEnd := 4 + int64(payloadLen)
+		if isV2 {
+			if err := verifyFrameSignature(verifyPub, raw[:bodyEnd], raw[bodyEnd:]); err != nil {
+				break
+			}
+		}
+		rec, err := decodeFrame(aead, raw[4:bodyEnd])
 		if err != nil {
-			// If this is near the very end, treat as partial/corrupt tail; if earlier frames exist, stop here.
 			break
 		}
 		if rec.Seq != expectSeq || rec.PrevHash != expectPrev {
@@ -200,6 +232,7 @@ func OpenForResume(path string) (*Writer, ResumeInfo, error) {
 		file:     f,
 		path:     path,
 		aead:     aead,
+		signKey:  signKey,
 		seq:      expectSeq,
 		lastHash: lastHash,
 		frames:   info.FrameCount,
@@ -207,7 +240,7 @@ func OpenForResume(path string) (*Writer, ResumeInfo, error) {
 	return w, info, nil
 }
 
-// Append assigns Seq and PrevHash, encrypts, writes, and fsyncs a single record.
+// Append assigns Seq and PrevHash, encrypts, Ed25519-signs, writes, and fsyncs a single record.
 func (w *Writer) Append(rec Record) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -217,7 +250,7 @@ func (w *Writer) Append(rec Record) error {
 	rec.Seq = w.seq
 	rec.PrevHash = w.lastHash
 
-	raw, err := encodeFrame(w.aead, rec)
+	raw, err := encodeFrameV2(w.aead, w.signKey, rec)
 	if err != nil {
 		return err
 	}
@@ -259,7 +292,7 @@ func (w *Writer) FileSize() int64 {
 	return st.Size()
 }
 
-// Seal writes the SESSION_END record, fsyncs, and closes the file.
+// Seal writes the signed SESSION_END record, fsyncs, closes the file, and marks it read-only (0444).
 func (w *Writer) Seal(reason string, wallMs, monoMs int64) error {
 	w.mu.Lock()
 	if w.closed {
@@ -275,7 +308,7 @@ func (w *Writer) Seal(reason string, wallMs, monoMs int64) error {
 		TotalFrames: w.frames + 1,
 		Reason:      reason,
 	}
-	raw, err := encodeFrame(w.aead, endRec)
+	raw, err := encodeFrameV2(w.aead, w.signKey, endRec)
 	if err != nil {
 		w.mu.Unlock()
 		return err
@@ -289,8 +322,12 @@ func (w *Writer) Seal(reason string, wallMs, monoMs int64) error {
 	w.seq++
 	w.frames++
 	w.closed = true
+	path := w.path
 	err = w.file.Close()
 	w.mu.Unlock()
+
+	// Best-effort OS read-only lock so sealed recordings cannot be casually edited.
+	_ = os.Chmod(path, 0o444)
 	return err
 }
 

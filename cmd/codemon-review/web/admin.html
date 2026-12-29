@@ -383,9 +383,9 @@
     </div>
   </div>
   <div class="top-actions">
-    <span class="sec-pill" title="One-time launch token • HttpOnly+Strict cookie • CSRF • CSP • Anti-DNS-rebinding • 5-attempt rate limit • 15m idle auto-lock">
+    <span class="sec-pill" title="Strict Read-Only Viewer • Ed25519 Signature Verified • Cannot Modify .cdmn Files • HttpOnly+Strict • CSRF • CSP • 15m Idle Lock">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-      SECURED
+      READ-ONLY • SECURED
     </span>
     <button id="themeBtn" class="theme-pill" title="Toggle Dark / Light theme">Dark</button>
     <button id="exportBtn" class="btn btn-secondary btn-sm hidden">Export CSV</button>
@@ -407,11 +407,11 @@
 
       <div class="field">
         <label for="keyInput">
-          <span>Contest Key (AES-256 Hex)</span>
+          <span>Contest Key (AES-256 + Ed25519 Verify Key)</span>
           <button type="button" id="toggleKeyBtn" class="btn btn-secondary btn-sm" style="padding:3px 9px;font-size:11px;">Show</button>
         </label>
-        <input type="password" id="keyInput" class="input mono" placeholder="Required: 64-character hex contest key" autocomplete="off" spellcheck="false">
-        <div id="keyHint" class="field-hint">Required — no key is baked into <code>codemon-admin.exe</code>. Paste the 64-character hex key from your contest's <code>.contest-key</code> file.</div>
+        <input type="password" id="keyInput" class="input mono" placeholder="Required: full key from .contest-key (<aes>:<pub>)" autocomplete="off" spellcheck="false">
+        <div id="keyHint" class="field-hint">Required — paste the full view-only key from <code>.contest-key</code>. Even admins cannot modify or re-sign <code>.cdmn</code> files.</div>
       </div>
 
       <div class="field">
@@ -620,8 +620,8 @@ async function loadConfig() {
     document.getElementById("keyInput").placeholder = "Optional: leave blank for built-in key";
     document.getElementById("keyHint").textContent = "Leave blank to use this binary's built-in contest key, or paste a different 64-character hex key.";
   } else {
-    document.getElementById("keyInput").placeholder = "Required: 64-character hex contest key";
-    document.getElementById("keyHint").innerHTML = "Required — no key is baked into <code>codemon-admin.exe</code>. Paste the 64-character hex key from your contest's <code>.contest-key</code> file.";
+    document.getElementById("keyInput").placeholder = "Required: full key from .contest-key (<aes>:<pub>)";
+    document.getElementById("keyHint").innerHTML = "Required — no key is baked into <code>codemon-admin.exe</code>. Paste the full view-only key from <code>.contest-key</code> (cannot modify or re-sign files).";
   }
 }
 
@@ -859,6 +859,10 @@ async function openInspector(id) {
   }
 
   const auditRows = [
+    ["Access Mode", "Read-Only (View Only)"],
+    ["Ed25519 Signature", a.signed ? (a.signature_valid ? "Verified (Tamper-Proof)" : "INVALID / TAMPERED") : "Unsigned (v1)"],
+    ["Format Version", "CDMN v" + (a.format_version || "?")],
+    ["File SHA-256", a.file_sha256 || "—"],
     ["Chain Valid", a.chain_valid ? "Yes" : "NO (" + (a.chain_error || "error") + ")"],
     ["Sealed Cleanly", a.sealed ? "Yes (" + (a.end_reason || "") + ")" : "No"],
     ["Filename Match", a.filename_matches_header ? "Yes" : "No"],

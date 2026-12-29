@@ -1,22 +1,30 @@
 package format
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 )
 
+func makeWritable(path string) {
+	_ = os.Chmod(path, 0o600)
+}
+
 func TestRoundTripAndSeal(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, BuildOutputFilename("22CS001", "Alice Doe", "alice_cp"))
+	path := filepath.Join(dir, BuildOutputFilename("25CSAOA56", "Alice Doe", "alice_cp"))
 
 	startMs := time.Now().UTC().UnixMilli()
 	w, err := Create(path, Record{
 		WallUTCMs:         startMs,
 		MonoMs:            0,
 		Name:              "Alice Doe",
-		RollNumber:        "22CS001",
+		RollNumber:        "25CSAOA56",
 		CFHandle:          "alice_cp",
 		TargetDurationSec: 8400,
 		OS:                "windows",
@@ -50,13 +58,15 @@ func TestRoundTripAndSeal(t *testing.T) {
 	if err := w.Seal("auto_stop_140m", startMs+10000, 10000); err != nil {
 		t.Fatalf("Seal: %v", err)
 	}
+	t.Cleanup(func() { makeWritable(path) })
 
 	res, err := AuditFile(path)
 	if err != nil {
 		t.Fatalf("AuditFile: %v", err)
 	}
-	if !res.ChainValid {
-		t.Fatalf("expected valid chain, got err=%s", res.ChainError)
+	if !res.ChainValid || !res.Signed || !res.SignatureValid || res.FileSHA256 == "" {
+		t.Fatalf("expected valid signed v2 chain, got valid=%v signed=%v sigValid=%v sha=%s err=%s",
+			res.ChainValid, res.Signed, res.SignatureValid, res.FileSHA256, res.ChainError)
 	}
 	if !res.Sealed || res.EndReason != "auto_stop_140m" {
 		t.Fatalf("expected sealed session, got sealed=%v reason=%s", res.Sealed, res.EndReason)
@@ -71,13 +81,13 @@ func TestRoundTripAndSeal(t *testing.T) {
 
 func TestTamperDetection(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "22CS002_Bob_bobcp.cdmn")
+	path := filepath.Join(dir, "25CSAOA57_Bob_bobcp.cdmn")
 
 	startMs := time.Now().UTC().UnixMilli()
 	w, err := Create(path, Record{
 		WallUTCMs:  startMs,
 		Name:       "Bob",
-		RollNumber: "22CS002",
+		RollNumber: "25CSAOA57",
 		CFHandle:   "bobcp",
 	})
 	if err != nil {
@@ -93,11 +103,11 @@ func TestTamperDetection(t *testing.T) {
 			t.Fatalf("Append %d: %v", i, err)
 		}
 	}
-	if err := w.Seal("manual_stop", startMs+30000, 30000); err != nil {
+	if err := w.Seal("auto_stop_140m", startMs+30000, 30000); err != nil {
 		t.Fatalf("Seal: %v", err)
 	}
+	makeWritable(path)
 
-	// Flip 1 byte in the middle of the file.
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("ReadFile: %v", err)
@@ -111,21 +121,21 @@ func TestTamperDetection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AuditFile: %v", err)
 	}
-	if res.ChainValid {
-		t.Fatalf("expected broken chain after flipping a byte")
+	if res.ChainValid || res.SignatureValid {
+		t.Fatalf("expected broken chain and invalid signature after flipping a byte")
 	}
 }
 
 func TestPowerCutResume(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, "22CS003_Carol_carol.cdmn")
+	path := filepath.Join(dir, "25CSAOA58_Carol_carol.cdmn")
 
 	startMs := time.Now().UTC().UnixMilli()
 	w, err := Create(path, Record{
 		WallUTCMs:         startMs,
 		MonoMs:            0,
 		Name:              "Carol",
-		RollNumber:        "22CS003",
+		RollNumber:        "25CSAOA58",
 		CFHandle:          "carol",
 		TargetDurationSec: 8400,
 	})
@@ -140,10 +150,8 @@ func TestPowerCutResume(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
-	// Simulate abrupt crash (no Seal).
 	_ = w.Close()
 
-	// Append garbage partial trailing bytes as if power died mid-write.
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatalf("open append: %v", err)
@@ -154,25 +162,20 @@ func TestPowerCutResume(t *testing.T) {
 	}
 	_ = f.Close()
 
-	// First audit without resume should see UncleanShutdown and still keep chain valid up to crash.
 	preAudit, err := AuditFile(path)
 	if err != nil {
 		t.Fatalf("AuditFile pre-resume: %v", err)
 	}
-	if !preAudit.ChainValid || !preAudit.UncleanShutdown || preAudit.TrailingCorruptBytes != int64(len(partial)) {
+	if !preAudit.ChainValid || !preAudit.SignatureValid || !preAudit.UncleanShutdown || preAudit.TrailingCorruptBytes != int64(len(partial)) {
 		t.Fatalf("unexpected pre-resume audit: %+v", preAudit)
 	}
 
-	// Resume session: truncates partial bytes and continues chain.
 	rw, info, err := OpenForResume(path)
 	if err != nil {
 		t.Fatalf("OpenForResume: %v", err)
 	}
-	if info.AlreadySealed {
-		t.Fatalf("expected unsealed session")
-	}
-	if info.TruncatedBytes != int64(len(partial)) {
-		t.Fatalf("expected %d truncated bytes, got %d", len(partial), info.TruncatedBytes)
+	if info.AlreadySealed || info.TruncatedBytes != int64(len(partial)) {
+		t.Fatalf("unexpected ResumeInfo: %+v", info)
 	}
 
 	resumeMs := startMs + 25000
@@ -196,13 +199,14 @@ func TestPowerCutResume(t *testing.T) {
 	if err := rw.Seal("auto_stop_140m", resumeMs+10000, 10000); err != nil {
 		t.Fatalf("Seal: %v", err)
 	}
+	t.Cleanup(func() { makeWritable(path) })
 
 	postAudit, err := AuditFile(path)
 	if err != nil {
 		t.Fatalf("AuditFile post-resume: %v", err)
 	}
-	if !postAudit.ChainValid || postAudit.UncleanShutdown || !postAudit.Sealed {
-		t.Fatalf("expected clean sealed chain after resume, got %+v", postAudit)
+	if !postAudit.ChainValid || !postAudit.SignatureValid || postAudit.UncleanShutdown || !postAudit.Sealed {
+		t.Fatalf("expected clean signed sealed chain after resume, got %+v", postAudit)
 	}
 	if postAudit.ResumeCount != 1 || postAudit.TotalScreenshots != 2 {
 		t.Fatalf("unexpected post-resume counts: resumes=%d screenshots=%d", postAudit.ResumeCount, postAudit.TotalScreenshots)
@@ -215,9 +219,13 @@ func TestRuntimeKeyOverride(t *testing.T) {
 
 	keyA := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	keyB := "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+	pub, _ := VerifyPublicKey()
+	adminKeyA := keyA + ":" + hex.EncodeToString(pub)
+	adminKeyB := keyB + ":" + hex.EncodeToString(pub)
 
 	t.Cleanup(func() {
 		_ = SetRuntimeKey("")
+		makeWritable(path)
 	})
 
 	if err := SetRuntimeKey("not-hex"); err == nil {
@@ -226,8 +234,8 @@ func TestRuntimeKeyOverride(t *testing.T) {
 	if err := SetRuntimeKey("abcd"); err == nil {
 		t.Fatalf("expected error for short key")
 	}
-	if err := SetRuntimeKey(keyA); err != nil {
-		t.Fatalf("SetRuntimeKey(keyA): %v", err)
+	if err := SetRuntimeKey(adminKeyA); err != nil {
+		t.Fatalf("SetRuntimeKey(adminKeyA): %v", err)
 	}
 
 	now := time.Now().UTC().UnixMilli()
@@ -244,9 +252,8 @@ func TestRuntimeKeyOverride(t *testing.T) {
 		t.Fatalf("Seal: %v", err)
 	}
 
-	// Wrong runtime key must fail decryption / chain validation.
-	if err := SetRuntimeKey(keyB); err != nil {
-		t.Fatalf("SetRuntimeKey(keyB): %v", err)
+	if err := SetRuntimeKey(adminKeyB); err != nil {
+		t.Fatalf("SetRuntimeKey(adminKeyB): %v", err)
 	}
 	badRes, err := AuditFile(path)
 	if err != nil {
@@ -256,29 +263,119 @@ func TestRuntimeKeyOverride(t *testing.T) {
 		t.Fatalf("expected broken/failed decryption with wrong runtime key")
 	}
 
-	// Matching runtime key must succeed.
-	if err := SetRuntimeKey(keyA); err != nil {
-		t.Fatalf("SetRuntimeKey(keyA): %v", err)
+	if err := SetRuntimeKey(adminKeyA); err != nil {
+		t.Fatalf("SetRuntimeKey(adminKeyA): %v", err)
 	}
 	goodRes, err := AuditFile(path)
 	if err != nil {
 		t.Fatalf("AuditFile right key: %v", err)
 	}
-	if !goodRes.ChainValid || !goodRes.Sealed || goodRes.RollNumber != "25CSAOA56" {
-		t.Fatalf("expected valid audit with matching runtime key, got %+v", goodRes)
+	if !goodRes.ChainValid || !goodRes.SignatureValid || !goodRes.Sealed || goodRes.RollNumber != "25CSAOA56" {
+		t.Fatalf("expected valid signed audit with matching runtime key, got %+v", goodRes)
 	}
 }
 
 func TestClearRuntimeKey(t *testing.T) {
 	keyA := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	if err := SetRuntimeKey(keyA); err != nil {
+	pub, _ := VerifyPublicKey()
+	if err := SetRuntimeKey(keyA + ":" + hex.EncodeToString(pub)); err != nil {
 		t.Fatalf("SetRuntimeKey: %v", err)
 	}
 	ClearRuntimeKey()
 	runtimeKeyMu.RLock()
-	wiped := runtimeKey == nil
+	wiped := runtimeKey == nil && runtimeVerifyPub == nil
 	runtimeKeyMu.RUnlock()
 	if !wiped {
-		t.Fatalf("expected runtimeKey to be nil after ClearRuntimeKey")
+		t.Fatalf("expected both runtimeKey and runtimeVerifyPub to be nil after ClearRuntimeKey")
+	}
+}
+
+func TestAdminCannotForgeWithAdminKey(t *testing.T) {
+	dir := t.TempDir()
+	goodPath := filepath.Join(dir, "25CSAOA56_Alice_alice.cdmn")
+	forgedPath := filepath.Join(dir, "25CSAOA56_Alice_forged.cdmn")
+	downgradePath := filepath.Join(dir, "25CSAOA56_Alice_v1.cdmn")
+
+	aesHex := "1111111111111111111111111111111111111111111111111111111111111111"
+	pub, _ := VerifyPublicKey()
+	adminViewKey := aesHex + ":" + hex.EncodeToString(pub)
+	t.Cleanup(func() {
+		_ = SetRuntimeKey("")
+		makeWritable(goodPath)
+	})
+
+	if err := SetRuntimeKey(adminViewKey); err != nil {
+		t.Fatalf("SetRuntimeKey: %v", err)
+	}
+
+	now := time.Now().UTC().UnixMilli()
+	w, err := Create(goodPath, Record{
+		WallUTCMs:  now,
+		Name:       "Alice",
+		RollNumber: "25CSAOA56",
+		CFHandle:   "alice",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := w.Seal("auto_stop_140m", now+5000, 5000); err != nil {
+		t.Fatalf("Seal: %v", err)
+	}
+
+	// 1. Admin audit is read-only and leaves file SHA-256 identical.
+	res1, err := AuditFile(goodPath)
+	if err != nil || !res1.ChainValid || !res1.SignatureValid || !res1.Signed {
+		t.Fatalf("expected valid signed audit, got res=%+v err=%v", res1, err)
+	}
+	res2, err := AuditFile(goodPath)
+	if err != nil || res2.FileSHA256 != res1.FileSHA256 {
+		t.Fatalf("file hash changed after read-only audit!")
+	}
+
+	// 2. Rogue admin with AES key re-encrypts a forged HEADER frame using a rogue Ed25519 key.
+	_, roguePriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey rogue: %v", err)
+	}
+	aead, err := newAEAD()
+	if err != nil {
+		t.Fatalf("newAEAD: %v", err)
+	}
+	forgedRec := Record{
+		Seq:        0,
+		Type:       TypeHeader,
+		WallUTCMs:  now,
+		PrevHash:   GenesisHash,
+		Name:       "Mallory",
+		RollNumber: "25CSAOA56",
+		CFHandle:   "forged",
+	}
+	forgedFrame, err := encodeFrameV2(aead, roguePriv, forgedRec)
+	if err != nil {
+		t.Fatalf("encodeFrameV2 rogue: %v", err)
+	}
+	if err := os.WriteFile(forgedPath, append([]byte(Magic), forgedFrame...), 0o600); err != nil {
+		t.Fatalf("write forgedPath: %v", err)
+	}
+	forgedRes, err := AuditFile(forgedPath)
+	if err != nil {
+		t.Fatalf("AuditFile forged: %v", err)
+	}
+	if forgedRes.ChainValid || forgedRes.SignatureValid {
+		t.Fatalf("expected forged frame signed with rogue key to be rejected! got %+v", forgedRes)
+	}
+
+	// 3. Rogue admin strips signature and downgrades header to unsigned CDMN\x01.
+	bodyLen := int(binary.BigEndian.Uint32(forgedFrame[:4])) + 4
+	downgraded := append([]byte(MagicV1), forgedFrame[:bodyLen]...)
+	if err := os.WriteFile(downgradePath, downgraded, 0o600); err != nil {
+		t.Fatalf("write downgradePath: %v", err)
+	}
+	dgRes, err := AuditFile(downgradePath)
+	if err != nil {
+		t.Fatalf("AuditFile downgrade: %v", err)
+	}
+	if dgRes.ChainValid || dgRes.SignatureValid {
+		t.Fatalf("expected unsigned v1 downgrade to be rejected when verify pubkey is set! got %+v", dgRes)
 	}
 }

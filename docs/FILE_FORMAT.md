@@ -1,6 +1,6 @@
-# `.cdmn` File Format Specification (v1)
+# `.cdmn` File Format Specification (v2 — Ed25519 Signed)
 
-The `.cdmn` format is an append-only, encrypted, hash-chained binary log designed for offline contest proctoring with strong tamper-evidence and crash/power-loss resilience.
+The `.cdmn` format is an append-only, encrypted, hash-chained, **digitally signed** binary log designed for offline contest proctoring where tampering is cryptographically impossible — even by an admin with `codemon-admin.exe` and `.contest-key`.
 
 ---
 
@@ -9,20 +9,26 @@ The `.cdmn` format is an append-only, encrypted, hash-chained binary log designe
 Every file begins with a 5-byte magic header:
 
 ```text
-Offset 0..4:  "CDMN\x01"   (ASCII "CDMN" + version byte 0x01)
+Offset 0..4:  "CDMN\x02"   (ASCII "CDMN" + version byte 0x02, Ed25519 signed)
 ```
 
-Immediately following offset 5 is a stream of length-prefixed encrypted frames:
+*(Legacy unsigned `CDMN\x01` files are rejected automatically with `UNSIGNED_DOWNGRADE` when an admin supplies a `.contest-key` containing an Ed25519 verify public key.)*
+
+Immediately following offset 5 is a stream of length-prefixed encrypted and signed frames:
 
 ```text
 [4 bytes]  payload_len   uint32 big-endian (length of nonce + ciphertext + tag)
 [12 bytes] nonce         cryptographically random AES-GCM nonce
 [N bytes]  ciphertext    AES-256-GCM encrypted JSON record
 [16 bytes] auth_tag      AES-256-GCM authentication tag
+[64 bytes] signature     Ed25519 signature over [payload_len || nonce || ciphertext || auth_tag]
 ```
 
-- **Encryption:** AES-256-GCM using a 32-byte contest key injected at compile time via `-ldflags` (stored locally in gitignored `.contest-key`).
-- **Durability:** Every frame is immediately flushed to disk with `file.Sync()` (`fsync` / `FlushFileBuffers`).
+- **Encryption:** AES-256-GCM using a 32-byte contest key injected at compile time into participant binaries via `-ldflags`.
+- **Asymmetric Signing (Tamper-Proof Even Against Admins):**
+  - **`.contest-sign.key` (Ed25519 PRIVATE key, 128 hex chars):** embedded **only** inside participant binaries (`codemon-*`). Never given to admins and never committed to git.
+  - **`.contest-key` (`<64-hex AES-256>:<64-hex Ed25519 PUBLIC verify key>`):** entered at runtime into the keyless, strictly read-only **`codemon-admin.exe`**. Allows decrypting and verifying frames — **cannot** alter, forge, or re-sign any frame.
+- **Durability & Read-Only Seal:** Every frame is flushed immediately with `file.Sync()`. When the recording seals (`SESSION_END`), the file permissions are set to read-only (`0444`).
 
 ---
 
@@ -31,11 +37,13 @@ Immediately following offset 5 is a stream of length-prefixed encrypted frames:
 Every JSON record carries:
 
 - `seq` (`uint64`): strictly increasing starting at `0`.
-- `prev_hash` (`string`): hex-encoded SHA-256 of the **entire preceding raw wire frame** (`4B length + 12B nonce + ciphertext + 16B tag`). Record `0` uses `"GENESIS"`.
+- `prev_hash` (`string`): hex-encoded SHA-256 of the **entire preceding raw wire frame** (`4B length + 12B nonce + ciphertext + 16B tag + 64B Ed25519 signature`). Record `0` uses `"GENESIS"`.
 
-Because each frame hashes the exact encrypted bytes of the previous frame:
+Because each frame is encrypted, hash-chained, and Ed25519-signed:
 
-- Modifying **any single bit** fails AES-GCM authentication and breaks the chain.
+- Modifying **any single bit** fails Ed25519 signature verification and AES-GCM authentication.
+- Even a rogue admin possessing `.contest-key` (`AES-256 + Ed25519 public key`) **cannot** decrypt, edit, re-encrypt, and re-sign a frame — it immediately fails with `SIGNATURE_INVALID`.
+- Stripping signatures and downgrading to `CDMN\x01` immediately fails with `UNSIGNED_DOWNGRADE`.
 - Deleting, reordering, or duplicating frames breaks `seq` continuity and `prev_hash`.
 - Splicing frames from two different participants' sessions breaks `prev_hash`.
 
