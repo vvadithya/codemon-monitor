@@ -59,6 +59,8 @@ type AuditResult struct {
 	ClockSkewDetected    bool       `json:"clock_skew_detected"`
 	MaxClockSkewSec      float64    `json:"max_clock_skew_sec"`
 	ResumeCount          int        `json:"resume_count"`
+	TamperAlertCount     int        `json:"tamper_alert_count"`
+	TamperAlerts         []string   `json:"tamper_alerts,omitempty"`
 	TotalClipboardEvents int        `json:"total_clipboard_events"`
 	LargeClipboardCount  int        `json:"large_clipboard_count"`
 	DisplayChanges       int        `json:"display_changes"`
@@ -286,6 +288,11 @@ func ReadAll(path string, fn func(Record) error) (*AuditResult, error) {
 		}
 
 		switch rec.Type {
+		case TypeTamperAlert:
+			res.TamperAlertCount++
+			if rec.AlertReason != "" {
+				res.TamperAlerts = append(res.TamperAlerts, rec.AlertReason)
+			}
 		case TypeSessionResumed:
 			res.ResumeCount++
 			if prevRec != nil {
@@ -408,6 +415,9 @@ func ReadAll(path string, fn func(Record) error) (*AuditResult, error) {
 	}
 	if res.ResumeCount > 0 {
 		res.Flags = append(res.Flags, fmt.Sprintf("RESUMED_x%d", res.ResumeCount))
+	}
+	if res.TamperAlertCount > 0 {
+		res.Flags = append(res.Flags, fmt.Sprintf("TAMPER_ALERT_x%d", res.TamperAlertCount))
 	}
 	if len(res.Gaps) > 0 {
 		res.Flags = append(res.Flags, fmt.Sprintf("GAPS_x%d", len(res.Gaps)))

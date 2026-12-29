@@ -302,6 +302,7 @@
   .event-ticks { position: absolute; left: 0; right: 0; top: 0; height: 6px; pointer-events: none; }
   .tick { position: absolute; width: 3px; height: 6px; border-radius: 2px; transform: translateX(-50%); }
   .tick-LARGE_CLIPBOARD { background: #ef4444; }
+  .tick-TAMPER_ALERT { background: #ef4444; }
   .tick-CLIPBOARD { background: var(--cyan); }
   .tick-RESUMED { background: var(--yellow-deep); }
   .tick-GAP { background: #fb923c; }
@@ -750,7 +751,7 @@ function renderTable() {
       ? '<span class="pill pill-ok">Valid</span>'
       : '<span class="pill pill-bad">Broken</span>';
     const flagPills = (a.flags || []).slice(0, 4).map(f => {
-      const cls = (f.includes("BROKEN") || f.includes("MISMATCH") || f.includes("SKEW")) ? "pill-bad" :
+      const cls = (f.includes("BROKEN") || f.includes("MISMATCH") || f.includes("SKEW") || f.includes("TAMPER")) ? "pill-bad" :
                   (f.includes("PASTE") || f.includes("GAP") || f.includes("BLANK") || f.includes("RESUMED")) ? "pill-warn" : "pill-dim";
       return '<span class="pill ' + cls + '">' + esc(f) + '</span>';
     }).join("");
@@ -840,7 +841,7 @@ async function openInspector(id) {
     evEl.innerHTML = '<div style="color:var(--text-muted);padding:12px 4px;">No clipboard, gap, or resume events recorded.</div>';
   } else {
     INS.events.forEach(ev => {
-      const pillCls = ev.kind === "LARGE_CLIPBOARD" ? "pill-bad" : ev.kind === "CLIPBOARD" ? "pill-dim" : "pill-warn";
+      const pillCls = (ev.kind === "LARGE_CLIPBOARD" || ev.kind === "TAMPER_ALERT") ? "pill-bad" : ev.kind === "CLIPBOARD" ? "pill-dim" : "pill-warn";
       const card = document.createElement("div");
       card.className = "ev-card";
       card.innerHTML =
@@ -871,6 +872,7 @@ async function openInspector(id) {
     ["Clock Skew", a.clock_skew_detected ? "DETECTED (" + a.max_clock_skew_sec.toFixed(1) + "s)" : "None"],
     ["Max Gap", a.max_gap_sec.toFixed(1) + "s"],
     ["Resumes", String(a.resume_count)],
+    ["Tamper Alerts", a.tamper_alert_count > 0 ? a.tamper_alert_count + " (" + (a.tamper_alerts || []).join(", ") + ")" : "0"],
     ["Screenshots", a.total_screenshots + " (" + a.full_screenshots + " full, " + a.unchanged_screenshots + " dedup)"],
     ["Blank Frames", a.blank_pct.toFixed(1) + "%"],
     ["Clipboard Events", a.total_clipboard_events + " (" + a.large_clipboard_count + " large)"],

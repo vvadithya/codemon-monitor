@@ -47,6 +47,7 @@ const (
 	TypeClipboard      = "CLIPBOARD"
 	TypeMetadata       = "METADATA"
 	TypeSessionResumed = "SESSION_RESUMED"
+	TypeTamperAlert    = "TAMPER_ALERT"
 	TypeSessionEnd     = "SESSION_END"
 )
 
@@ -220,6 +221,9 @@ type Record struct {
 	// Resume fields (TypeSessionResumed)
 	DowntimeSec    float64 `json:"downtime_sec,omitempty"`
 	TruncatedBytes int64   `json:"truncated_bytes,omitempty"`
+
+	// Tamper alert fields (TypeTamperAlert)
+	AlertReason string `json:"alert_reason,omitempty"`
 
 	// Session end fields (TypeSessionEnd)
 	TotalFrames uint64 `json:"total_frames,omitempty"`

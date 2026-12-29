@@ -69,6 +69,7 @@ Within any continuous run (`mono_ms >= prev_mono_ms`), `codemon-review` compares
 | `CLIPBOARD` | Polled every `1.5s` (logged on change) | `clipboard_len`, `clipboard_lines`, `clipboard_hash` (SHA-256), `active_window`, `active_process`, and `clipboard_text` (capped at `64 KiB`) |
 | `METADATA` | Every `20s` | `active_window`, `active_process`, deduplicated `processes[]`, `displays[]` |
 | `SESSION_RESUMED` | On crash/power-loss resume | `downtime_sec` since last intact frame, `truncated_bytes` trimmed from incomplete tail |
+| `TAMPER_ALERT` | On mid-recording deletion attempt | `alert_reason` (`OUTPUT_FILE_DELETED_AND_RESTORED` or `EXECUTABLE_DELETED_MID_RECORDING`) |
 | `SESSION_END` | On 140m auto-stop or early stop | `total_frames`, `reason` (`auto_stop_140m`, `manual_stop`) |
 
 ### Live Clipboard Capture & Deduplication
@@ -92,7 +93,14 @@ If power cuts out mid-write:
 
 ---
 
-## 6. Storage Size Budget
+## 6. Mid-Recording Deletion & Tamper Watchdog
+
+- **Windows:** The OS strictly locks both the running `.exe` and the open `.cdmn` file — deleting or renaming either mid-recording fails with *"File in use"*.
+- **macOS / Linux:** POSIX filesystems allow unlinking an open file, so every 5-second tick runs a watchdog:
+  - If the active `.cdmn` file is deleted/moved, `EnsureFilePresent()` immediately restores the entire archive from the still-open file descriptor back to its original path and logs a signed **`TAMPER_ALERT` (`OUTPUT_FILE_DELETED_AND_RESTORED`)**.
+  - If the running executable itself is deleted, recording keeps running normally in memory until the 140-minute auto-stop and logs a signed **`TAMPER_ALERT` (`EXECUTABLE_DELETED_MID_RECORDING`)**.
+
+## 7. Storage Size Budget
 
 - `140 minutes × 12 frames/min = 1,680` screenshot ticks.
 - Downscaled `1280px` JPEG quality `55` of code editors/browsers ≈ `25–55 KB/frame`.

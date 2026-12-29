@@ -379,3 +379,75 @@ func TestAdminCannotForgeWithAdminKey(t *testing.T) {
 		t.Fatalf("expected unsigned v1 downgrade to be rejected when verify pubkey is set! got %+v", dgRes)
 	}
 }
+
+func TestEnsureFilePresentRecovery(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "25CSAOA56_Recover_rec.cdmn")
+	movedPath := filepath.Join(dir, "moved_away.cdmn")
+
+	now := time.Now().UTC().UnixMilli()
+	w, err := Create(path, Record{
+		WallUTCMs:  now,
+		Name:       "Recover",
+		RollNumber: "25CSAOA56",
+		CFHandle:   "rec",
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := w.Append(Record{
+		Type:      TypeScreenshot,
+		WallUTCMs: now + 5000,
+		MonoMs:    5000,
+		JPEGBytes: []byte("kept-bytes"),
+	}); err != nil {
+		_ = w.Close()
+		t.Fatalf("Append: %v", err)
+	}
+
+	// On POSIX (macOS/Linux), renaming/unlinking an open file succeeds and EnsureFilePresent restores it.
+	// On Windows, the OS itself blocks renaming/deleting the open .cdmn file; we verify the lock and
+	// point w.path at a missing destination to exercise the exact same FD restoration code path.
+	targetPath := path
+	if err := os.Rename(path, movedPath); err != nil {
+		targetPath = filepath.Join(dir, "restored_after_unlink.cdmn")
+		w.path = targetPath
+	}
+
+	recovered, err := w.EnsureFilePresent()
+	if err != nil {
+		_ = w.Close()
+		t.Fatalf("EnsureFilePresent: %v", err)
+	}
+	if !recovered {
+		_ = w.Close()
+		t.Fatalf("expected EnsureFilePresent to detect missing file and recover it")
+	}
+	if err := w.Append(Record{
+		Type:        TypeTamperAlert,
+		WallUTCMs:   now + 6000,
+		MonoMs:      6000,
+		AlertReason: "OUTPUT_FILE_DELETED_AND_RESTORED",
+	}); err != nil {
+		_ = w.Close()
+		t.Fatalf("Append tamper alert: %v", err)
+	}
+	if err := w.Seal("auto_stop_140m", now+10000, 10000); err != nil {
+		t.Fatalf("Seal: %v", err)
+	}
+	t.Cleanup(func() {
+		makeWritable(path)
+		makeWritable(targetPath)
+	})
+
+	res, err := AuditFile(targetPath)
+	if err != nil {
+		t.Fatalf("AuditFile: %v", err)
+	}
+	if !res.ChainValid || !res.SignatureValid || !res.Sealed {
+		t.Fatalf("expected intact signed chain after recovery, got %+v", res)
+	}
+	if res.TamperAlertCount != 1 || res.TotalScreenshots != 1 {
+		t.Fatalf("unexpected counts after recovery: alerts=%d screenshots=%d", res.TamperAlertCount, res.TotalScreenshots)
+	}
+}

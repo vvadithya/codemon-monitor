@@ -107,6 +107,8 @@ type Recorder struct {
 	lastFullFrameAt    time.Time
 	lastClipHash       string
 	lastScreenClipHash string
+	exePath            string
+	exeMissingLogged   bool
 }
 
 // New creates a new Recorder writing .cdmn files into outputDir.
@@ -117,10 +119,12 @@ func New(outputDir string) *Recorder {
 			dur = v
 		}
 	}
+	exe, _ := os.Executable()
 	return &Recorder{
 		state:             StateIdle,
 		outputDir:         outputDir,
 		targetDurationSec: dur,
+		exePath:           exe,
 	}
 }
 
@@ -358,6 +362,7 @@ func (r *Recorder) Start(name, rollNumber, cfHandle string) error {
 	r.lastFullFrameAt = time.Time{}
 	r.lastClipHash = ""
 	r.lastScreenClipHash = ""
+	r.exeMissingLogged = false
 
 	r.launchLoopsLocked()
 	return nil
@@ -418,6 +423,7 @@ func (r *Recorder) Resume(path string) error {
 	r.lastFullFrameAt = time.Time{}
 	r.lastClipHash = ""
 	r.lastScreenClipHash = ""
+	r.exeMissingLogged = false
 
 	// If the original 140-minute window already elapsed while powered off, seal immediately.
 	if !now.Before(deadline) {
@@ -527,10 +533,46 @@ func (r *Recorder) captureOneScreenshot() {
 	r.mu.Lock()
 	w := r.writer
 	mono := time.Since(r.monoOrigin).Milliseconds()
+	exePath := r.exePath
+	exeMissingLogged := r.exeMissingLogged
 	r.mu.Unlock()
 	if w == nil {
 		return
 	}
+
+	// Watchdog: restore .cdmn if unlinked/moved mid-recording and log a signed TAMPER_ALERT.
+	if recovered, recErr := w.EnsureFilePresent(); recErr != nil {
+		r.mu.Lock()
+		r.lastError = "File integrity warning: " + recErr.Error()
+		r.mu.Unlock()
+	} else if recovered {
+		_ = w.Append(format.Record{
+			Type:        format.TypeTamperAlert,
+			WallUTCMs:   now.UnixMilli(),
+			MonoMs:      mono,
+			AlertReason: "OUTPUT_FILE_DELETED_AND_RESTORED",
+		})
+		r.mu.Lock()
+		r.lastError = "Warning: recording file was removed/moved and has been automatically restored."
+		r.mu.Unlock()
+	}
+
+	// Watchdog: detect if the running executable itself was deleted (possible on macOS/Linux).
+	if exePath != "" && !exeMissingLogged {
+		if _, statErr := os.Stat(exePath); os.IsNotExist(statErr) {
+			r.mu.Lock()
+			r.exeMissingLogged = true
+			r.lastError = "Warning: program executable was removed mid-recording; recording continues in memory until finished."
+			r.mu.Unlock()
+			_ = w.Append(format.Record{
+				Type:        format.TypeTamperAlert,
+				WallUTCMs:   now.UnixMilli(),
+				MonoMs:      mono,
+				AlertReason: "EXECUTABLE_DELETED_MID_RECORDING",
+			})
+		}
+	}
+
 	if err != nil {
 		r.mu.Lock()
 		r.lastError = err.Error()

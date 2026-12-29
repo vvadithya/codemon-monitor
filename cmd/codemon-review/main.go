@@ -477,7 +477,7 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 		_ = cw.Write([]string{
 			"filename", "roll_number", "name", "cf_handle", "filename_match",
 			"chain_valid", "signed", "signature_valid", "sealed", "unclean_shutdown",
-			"duration_min", "max_gap_sec", "clock_skew", "resume_count",
+			"duration_min", "max_gap_sec", "clock_skew", "resume_count", "tamper_alerts",
 			"screenshots", "blank_pct", "large_pastes", "total_clipboard_events",
 			"file_size_mb", "file_sha256", "top_active_windows", "flags",
 		})
@@ -498,6 +498,7 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 				fmt.Sprintf("%.1f", res.MaxGapSec),
 				strconv.FormatBool(res.ClockSkewDetected),
 				strconv.Itoa(res.ResumeCount),
+				strconv.Itoa(res.TamperAlertCount),
 				strconv.Itoa(res.TotalScreenshots),
 				fmt.Sprintf("%.1f", res.BlankPct),
 				strconv.Itoa(res.LargeClipboardCount),
@@ -778,6 +779,17 @@ func buildInspection(path string) (*cachedInspection, error) {
 				ClipboardLen:   rec.ClipboardLen,
 				ClipboardLines: rec.ClipboardLines,
 			})
+		case format.TypeTamperAlert:
+			nf := len(frames) - 1
+			if nf < 0 {
+				nf = 0
+			}
+			events = append(events, viewerEvent{
+				Kind:         "TAMPER_ALERT",
+				WallUTCMs:    rec.WallUTCMs,
+				NearestFrame: nf,
+				Summary:      "Tamper Alert: " + rec.AlertReason,
+			})
 		case format.TypeSessionResumed:
 			nf := len(frames) - 1
 			if nf < 0 {
@@ -838,7 +850,7 @@ func runCLIAudit(dir string) error {
 	_ = cw.Write([]string{
 		"filename", "roll_number", "name", "cf_handle", "filename_match",
 		"chain_valid", "signed", "signature_valid", "sealed", "unclean_shutdown",
-		"duration_min", "max_gap_sec", "clock_skew", "resume_count",
+		"duration_min", "max_gap_sec", "clock_skew", "resume_count", "tamper_alerts",
 		"screenshots", "blank_pct", "large_pastes", "total_clipboard_events",
 		"file_size_mb", "file_sha256", "top_active_windows", "flags",
 	})
@@ -866,6 +878,7 @@ func runCLIAudit(dir string) error {
 			strconv.FormatBool(res.Sealed), strconv.FormatBool(res.UncleanShutdown),
 			fmt.Sprintf("%.2f", res.DurationSec/60.0), fmt.Sprintf("%.1f", res.MaxGapSec),
 			strconv.FormatBool(res.ClockSkewDetected), strconv.Itoa(res.ResumeCount),
+			strconv.Itoa(res.TamperAlertCount),
 			strconv.Itoa(res.TotalScreenshots), fmt.Sprintf("%.1f", res.BlankPct),
 			strconv.Itoa(res.LargeClipboardCount), strconv.Itoa(res.TotalClipboardEvents),
 			fmt.Sprintf("%.2f", float64(res.FileSizeBytes)/(1024*1024)),

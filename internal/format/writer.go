@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 )
 
@@ -269,6 +270,48 @@ func (w *Writer) Append(rec Record) error {
 // Path returns the output file path.
 func (w *Writer) Path() string {
 	return w.path
+}
+
+// EnsureFilePresent detects if the active .cdmn file was unlinked/deleted or moved away
+// mid-recording (possible on macOS/Linux) and restores the entire archive from the still-open
+// file descriptor to w.path so zero recorded frames are lost.
+func (w *Writer) EnsureFilePresent() (bool, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed || w.file == nil {
+		return false, nil
+	}
+	curInfo, err := w.file.Stat()
+	if err != nil {
+		return false, err
+	}
+	pathInfo, err := os.Stat(w.path)
+	if err == nil && os.SameFile(curInfo, pathInfo) {
+		return false, nil
+	}
+
+	if err := os.MkdirAll(filepath.Dir(w.path), 0o755); err != nil {
+		return false, err
+	}
+	newFile, err := os.OpenFile(w.path, os.O_CREATE|os.O_TRUNC|os.O_RDWR, 0o600)
+	if err != nil {
+		return false, err
+	}
+	if _, err := w.file.Seek(0, io.SeekStart); err != nil {
+		_ = newFile.Close()
+		return false, err
+	}
+	if _, err := io.Copy(newFile, w.file); err != nil {
+		_ = newFile.Close()
+		return false, err
+	}
+	if err := newFile.Sync(); err != nil {
+		_ = newFile.Close()
+		return false, err
+	}
+	_ = w.file.Close()
+	w.file = newFile
+	return true, nil
 }
 
 // FrameCount returns the number of frames successfully written so far.
