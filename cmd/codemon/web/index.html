@@ -292,7 +292,12 @@
         <button class="btn btn-secondary btn-inline" onclick="copyText('recPath', this)">Copy</button>
       </div>
 
-      <p class="hint-note">
+      <div id="linuxShareWarn" class="alert alert-warn hidden" style="margin-top:14px;margin-bottom:0;">
+        <strong>Screen share is paused or stopped.</strong> Click below and select <strong>Entire Screen</strong> to continue capturing frames.
+        <button id="reshareBtn" class="btn btn-warn" style="margin-top:10px;padding:9px 14px;">Re-Share Entire Screen</button>
+      </div>
+
+      <p class="hint-note" id="recHintNote">
         You may close this browser tab — recording keeps running. <strong>Do not close the console window.</strong> If closed accidentally, reopen the app to resume this exact file. Auto-stops and seals at <code>00:00:00</code>.
       </p>
     </div>
@@ -331,6 +336,138 @@
 <script>
 let previewOK = false;
 let currentUnfinished = null;
+let currentOS = "";
+let currentState = "idle";
+let linuxStream = null;
+let linuxVideo = null;
+let linuxCanvas = null;
+let linuxWorker = null;
+let linuxConfigured = false;
+
+function isLinux() {
+  return currentOS === "linux";
+}
+
+function stopLinuxCapture() {
+  if (linuxWorker) {
+    linuxWorker.terminate();
+    linuxWorker = null;
+  }
+  if (linuxStream) {
+    linuxStream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+    linuxStream = null;
+  }
+}
+
+function ensureLinuxWorker() {
+  if (linuxWorker) return;
+  // Inline Blob Web Worker avoids background-tab throttling of setInterval.
+  const workerSrc = "setInterval(function(){ postMessage(1); }, 5000);";
+  const blob = new Blob([workerSrc], { type: "application/javascript" });
+  linuxWorker = new Worker(URL.createObjectURL(blob));
+  linuxWorker.onmessage = () => {
+    if (currentState === "recording" && linuxStream) {
+      captureAndPushLinuxFrame().catch(() => {});
+    }
+  };
+}
+
+async function captureAndPushLinuxFrame() {
+  if (!linuxStream || !linuxVideo || linuxVideo.videoWidth === 0 || linuxVideo.videoHeight === 0) {
+    throw new Error("Video stream not ready yet.");
+  }
+  if (!linuxCanvas) linuxCanvas = document.createElement("canvas");
+  const maxW = 1280;
+  let w = linuxVideo.videoWidth;
+  let h = linuxVideo.videoHeight;
+  if (w > maxW) {
+    h = Math.max(1, Math.round((h * maxW) / w));
+    w = maxW;
+  }
+  linuxCanvas.width = w;
+  linuxCanvas.height = h;
+  const ctx = linuxCanvas.getContext("2d");
+  ctx.drawImage(linuxVideo, 0, 0, w, h);
+
+  const blob = await new Promise(resolve => linuxCanvas.toBlob(resolve, "image/jpeg", 0.55));
+  if (!blob) throw new Error("Failed to encode frame.");
+
+  const resp = await fetch("/api/push-frame", {
+    method: "POST",
+    headers: { "Content-Type": "image/jpeg" },
+    body: blob
+  });
+  return await resp.json();
+}
+
+async function startLinuxScreenShare() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    throw new Error("Your browser does not support screen sharing. Open the UI URL in Chrome, Chromium, Brave, or Firefox.");
+  }
+  stopLinuxCapture();
+  const stream = await navigator.mediaDevices.getDisplayMedia({
+    video: { displaySurface: "monitor", frameRate: { ideal: 1, max: 5 } },
+    audio: false
+  });
+  const track = stream.getVideoTracks()[0];
+  if (track && typeof track.getSettings === "function") {
+    const settings = track.getSettings();
+    if (settings.displaySurface && settings.displaySurface !== "monitor") {
+      stream.getTracks().forEach(t => t.stop());
+      throw new Error("Please choose 'Entire Screen' (not a single window or browser tab).");
+    }
+  }
+  linuxStream = stream;
+  if (track) {
+    track.onended = () => {
+      stopLinuxCapture();
+      if (currentState === "recording") {
+        fetch("/api/tamper-alert", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason: "SCREEN_SHARE_STOPPED" })
+        }).catch(() => {});
+        document.getElementById("linuxShareWarn").classList.remove("hidden");
+      }
+    };
+  }
+  if (!linuxVideo) {
+    linuxVideo = document.createElement("video");
+    linuxVideo.autoplay = true;
+    linuxVideo.muted = true;
+    linuxVideo.playsInline = true;
+    linuxVideo.style.position = "fixed";
+    linuxVideo.style.left = "-9999px";
+    linuxVideo.style.width = "1px";
+    linuxVideo.style.height = "1px";
+    document.body.appendChild(linuxVideo);
+  }
+  linuxVideo.srcObject = stream;
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Timed out waiting for screen video stream.")), 8000);
+    const check = () => {
+      if (linuxVideo.videoWidth > 0 && linuxVideo.videoHeight > 0) {
+        clearTimeout(timer);
+        resolve();
+      } else {
+        setTimeout(check, 80);
+      }
+    };
+    linuxVideo.play().catch(() => {});
+    check();
+  });
+
+  const data = await captureAndPushLinuxFrame();
+  ensureLinuxWorker();
+  return data;
+}
+
+window.addEventListener("beforeunload", (e) => {
+  if (isLinux() && currentState === "recording") {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 
 function fmtTime(sec) {
   sec = Math.max(0, Math.floor(sec));
@@ -396,7 +533,19 @@ async function pollStatus() {
   try {
     const resp = await fetch("/api/status");
     const st = await resp.json();
+    currentOS = st.os || "";
+    currentState = st.state || "idle";
     document.getElementById("osChip").textContent = (st.os || "") + " / " + (st.arch || "");
+
+    if (isLinux() && !linuxConfigured) {
+      linuxConfigured = true;
+      const testBtn = document.getElementById("testBtn");
+      if (!previewOK) {
+        testBtn.textContent = "Step 1: Share Entire Screen & Test";
+      }
+      document.getElementById("recHintNote").innerHTML =
+        "On Linux, <strong>keep this CodeMon browser tab open in the background</strong> (you can minimize it or switch tabs) so screen capture keeps running. Do not close the terminal window. Auto-stops and seals at <code>00:00:00</code>.";
+    }
 
     const diskWarn = document.getElementById("diskWarn");
     if (st.low_disk_warning) {
@@ -433,8 +582,16 @@ async function pollStatus() {
       document.getElementById("recPath").textContent = st.output_path;
       const pct = st.target_duration_sec > 0 ? Math.min(100, Math.max(0, (st.elapsed_sec / st.target_duration_sec) * 100)) : 0;
       document.getElementById("progressFill").style.width = pct.toFixed(1) + "%";
+      if (isLinux()) {
+        document.getElementById("linuxShareWarn").classList.toggle("hidden", !!linuxStream);
+        if (linuxStream) ensureLinuxWorker();
+      } else {
+        document.getElementById("linuxShareWarn").classList.add("hidden");
+      }
       if (st.last_error) showError("Capture warning: " + st.last_error);
     } else if (st.state === "completed") {
+      if (isLinux()) stopLinuxCapture();
+      document.getElementById("linuxShareWarn").classList.add("hidden");
       updateStepper("completed", true);
       showError("");
       document.getElementById("doneFrames").textContent = st.frame_count;
@@ -450,10 +607,15 @@ document.getElementById("testBtn").addEventListener("click", async () => {
   showError("");
   const btn = document.getElementById("testBtn");
   btn.disabled = true;
-  btn.textContent = "Capturing preview…";
+  btn.textContent = isLinux() ? "Waiting for Entire Screen share…" : "Capturing preview…";
   try {
-    const resp = await fetch("/api/selftest", { method: "POST" });
-    const data = await resp.json();
+    let data;
+    if (isLinux()) {
+      data = await startLinuxScreenShare();
+    } else {
+      const resp = await fetch("/api/selftest", { method: "POST" });
+      data = await resp.json();
+    }
     const box = document.getElementById("previewBox");
     const hint = document.getElementById("previewHint");
     if (data.preview_data_url) {
@@ -465,20 +627,36 @@ document.getElementById("testBtn").addEventListener("click", async () => {
     if (data.ok) {
       previewOK = true;
       hint.classList.add("hidden");
-      btn.textContent = "✓ Screen Preview OK (Click to re-test)";
+      btn.textContent = isLinux() ? "✓ Screen Share Active (Click to change)" : "✓ Screen Preview OK (Click to re-test)";
       btn.classList.remove("btn-secondary");
       btn.classList.add("btn-primary");
     } else {
       previewOK = false;
-      btn.textContent = "Retry Screen Capture Test";
+      btn.textContent = isLinux() ? "Retry Entire Screen Share" : "Retry Screen Capture Test";
       hint.textContent = (data.error ? data.error + " — " : "Captured screen looks blank. ") + (data.hint || "");
       hint.classList.remove("hidden");
     }
   } catch (e) {
-    showError("Self-test failed: " + e.message);
+    previewOK = false;
+    btn.textContent = isLinux() ? "Step 1: Share Entire Screen & Test" : "Retry Screen Capture Test";
+    showError((isLinux() ? "Screen share failed: " : "Self-test failed: ") + e.message);
   } finally {
     btn.disabled = false;
     updateStartEnabled();
+  }
+});
+
+document.getElementById("reshareBtn").addEventListener("click", async () => {
+  showError("");
+  const btn = document.getElementById("reshareBtn");
+  btn.disabled = true;
+  try {
+    await startLinuxScreenShare();
+    document.getElementById("linuxShareWarn").classList.add("hidden");
+  } catch (e) {
+    showError("Screen share failed: " + e.message);
+  } finally {
+    btn.disabled = false;
   }
 });
 

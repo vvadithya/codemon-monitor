@@ -44,12 +44,16 @@ func CaptureScreen() (*image.RGBA, []DisplayInfo, error) {
 			{"grim", []string{outPath}},
 			{"gnome-screenshot", []string{"-f", outPath}},
 			{"spectacle", []string{"-b", "-n", "-o", outPath}},
+			{"xfce4-screenshooter", []string{"-f", "-s", outPath}},
+			{"maim", []string{outPath}},
 			{"scrot", []string{outPath}},
 			{"import", []string{"-window", "root", outPath}},
 		}
 	} else {
 		candidates = []candidate{
 			{"scrot", []string{outPath}},
+			{"maim", []string{outPath}},
+			{"xfce4-screenshooter", []string{"-f", "-s", outPath}},
 			{"import", []string{"-window", "root", outPath}},
 			{"gnome-screenshot", []string{"-f", outPath}},
 			{"spectacle", []string{"-b", "-n", "-o", outPath}},

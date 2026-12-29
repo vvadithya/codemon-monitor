@@ -3,7 +3,7 @@
 An offline, cross-platform proctoring and post-contest review suite built for 140-minute competitive programming contests on Codeforces (10 min pre-contest + 2 hr contest + 10 min post-contest).
 
 - **100% Offline:** No server, database, or live internet connection required during the contest.
-- **Zero Participant Dependencies:** Compiles to a single standalone Go executable for **Windows**, **macOS (Apple Silicon & Intel)**, and **Linux**.
+- **Zero Participant Dependencies:** Compiles to a single standalone static Go executable for **Windows**, **macOS (Apple Silicon & Intel)**, and **Linux** (on Linux, uses built-in browser `Entire Screen` capture + kernel `/proc` — works across all kernels, Wayland, and Xorg with **no `grim`/`scrot`/`gnome-screenshot` installs required**).
 - **Tamper-Proof Custom Format (`CDMN\x02` `.cdmn`):** Append-only, `fsync`'d every frame, encrypted with **AES-256-GCM**, chained with **SHA-256**, and **signed per-frame with Ed25519** (sealed files are also locked read-only `0444`). Even an admin with `codemon-admin.exe` + `.contest-key` can **only view** — never modify or re-sign — any recording.
 - **Crash & Power-Loss Resilient:** If the console window is closed, the app crashes, or a laptop loses power, restarting automatically forces resuming the unfinished `.cdmn` file inside the **same file** until the original 140-minute deadline (no early-stop button, and two `.cdmn` files cannot be combined).
 - **Lightweight Storage:** Downscaled JPEG (`1280px` max width, quality `55`) of all monitors with idle-frame deduplication — typically **40–90 MB** for 140 minutes, saved directly to the participant's **`Downloads`** folder.

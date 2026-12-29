@@ -1,9 +1,11 @@
 package recorder
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"image"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -109,6 +111,11 @@ type Recorder struct {
 	lastScreenClipHash string
 	exePath            string
 	exeMissingLogged   bool
+	browserFrameImg    *image.RGBA
+	browserFrameJPEG   []byte
+	browserFrameW      int
+	browserFrameH      int
+	browserFrameAt     time.Time
 }
 
 // New creates a new Recorder writing .cdmn files into outputDir.
@@ -331,6 +338,9 @@ func (r *Recorder) Start(name, rollNumber, cfHandle string) error {
 	now := time.Now().UTC()
 	host, _ := os.Hostname()
 	_, displays, _ := capture.CaptureScreen()
+	if runtime.GOOS == "linux" && len(displays) == 0 && r.browserFrameW > 0 {
+		displays = []capture.DisplayInfo{{Index: 1, X: 0, Y: 0, Width: r.browserFrameW, Height: r.browserFrameH}}
+	}
 
 	w, err := format.Create(path, format.Record{
 		WallUTCMs:         now.UnixMilli(),
@@ -527,14 +537,88 @@ func (r *Recorder) screenshotLoop(ctx context.Context) {
 	}
 }
 
+// SubmitBrowserFrame accepts a JPEG screenshot captured via the participant's browser
+// (navigator.mediaDevices.getDisplayMedia) — used as the zero-dependency primary capture
+// path on Linux across all kernels, Wayland compositors, and Xorg desktops.
+func (r *Recorder) SubmitBrowserFrame(jpegBytes []byte) (SelfTestResult, error) {
+	var res SelfTestResult
+	if free, err := capture.GetFreeDiskBytes(r.outputDir); err == nil {
+		res.FreeDiskMB = free / (1024 * 1024)
+	}
+	img, err := jpeg.Decode(bytes.NewReader(jpegBytes))
+	if err != nil {
+		return res, fmt.Errorf("invalid JPEG frame: %w", err)
+	}
+	down := capture.Downscale(img, maxScreenshotWidth)
+	blank := capture.IsBlank(down)
+	encoded := jpegBytes
+	if img.Bounds().Dx() > maxScreenshotWidth {
+		if re, err := capture.EncodeJPEG(down, jpegQuality); err == nil {
+			encoded = re
+		}
+	}
+
+	r.mu.Lock()
+	r.browserFrameImg = down
+	r.browserFrameJPEG = encoded
+	r.browserFrameW = img.Bounds().Dx()
+	r.browserFrameH = img.Bounds().Dy()
+	r.browserFrameAt = time.Now()
+	r.mu.Unlock()
+
+	res.OK = !blank
+	res.IsBlank = blank
+	res.JPEGBytes = encoded
+	res.Width = img.Bounds().Dx()
+	res.Height = img.Bounds().Dy()
+	res.DisplayCount = 1
+	win := capture.GetActiveWindow()
+	if win.Process != "" || win.Title != "" {
+		res.ActiveWindow = strings.TrimSpace(win.Process + " " + win.Title)
+	}
+	if blank {
+		res.Hint = "Frame appears blank — please choose 'Entire Screen' (not a blank window or tab) in your browser's Share dialog."
+	}
+	return res, nil
+}
+
+// RecordTamperAlert appends a signed TAMPER_ALERT record if recording is currently active.
+func (r *Recorder) RecordTamperAlert(reason string) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return
+	}
+	r.mu.Lock()
+	w := r.writer
+	mono := time.Since(r.monoOrigin).Milliseconds()
+	if w != nil {
+		r.lastError = "Alert: " + reason
+	}
+	r.mu.Unlock()
+	if w == nil {
+		return
+	}
+	_ = w.Append(format.Record{
+		Type:        format.TypeTamperAlert,
+		WallUTCMs:   time.Now().UTC().UnixMilli(),
+		MonoMs:      mono,
+		AlertReason: reason,
+	})
+}
+
 func (r *Recorder) captureOneScreenshot() {
-	img, displays, err := capture.CaptureScreen()
 	now := time.Now().UTC()
 	r.mu.Lock()
 	w := r.writer
 	mono := time.Since(r.monoOrigin).Milliseconds()
 	exePath := r.exePath
 	exeMissingLogged := r.exeMissingLogged
+	var browserImg *image.RGBA
+	var browserFresh bool
+	if runtime.GOOS == "linux" && r.browserFrameImg != nil && time.Since(r.browserFrameAt) <= 12*time.Second {
+		browserImg = r.browserFrameImg
+		browserFresh = true
+	}
 	r.mu.Unlock()
 	if w == nil {
 		return
@@ -573,20 +657,46 @@ func (r *Recorder) captureOneScreenshot() {
 		}
 	}
 
-	if err != nil {
-		r.mu.Lock()
-		r.lastError = err.Error()
-		r.mu.Unlock()
-		return
+	var (
+		down     *image.RGBA
+		displays []capture.DisplayInfo
+		blank    bool
+		noShare  bool
+	)
+
+	if browserFresh {
+		down = browserImg
+		displays = []capture.DisplayInfo{{Index: 1, X: 0, Y: 0, Width: down.Bounds().Dx(), Height: down.Bounds().Dy()}}
+		blank = capture.IsBlank(down)
+	} else {
+		img, ds, err := capture.CaptureScreen()
+		if err != nil {
+			if runtime.GOOS == "linux" {
+				// No silent gaps on Linux when browser screen share stops or tab is closed:
+				// record a blank screenshot tick with live clipboard + window metadata.
+				blank = true
+				noShare = true
+				r.mu.Lock()
+				r.lastError = "Screen share inactive — keep the CodeMon browser tab open and sharing Entire Screen."
+				r.mu.Unlock()
+			} else {
+				r.mu.Lock()
+				r.lastError = err.Error()
+				r.mu.Unlock()
+				return
+			}
+		} else {
+			down = capture.Downscale(img, maxScreenshotWidth)
+			displays = ds
+			blank = capture.IsBlank(down)
+		}
 	}
 
-	down := capture.Downscale(img, maxScreenshotWidth)
-	blank := capture.IsBlank(down)
 	win := capture.GetActiveWindow()
 
 	r.mu.Lock()
-	forceFull := r.prevThumb == nil || time.Since(r.lastFullFrameAt) >= forceKeyframeEvery
-	similar := !forceFull && capture.FramesSimilar(r.prevThumb, down)
+	forceFull := !noShare && (r.prevThumb == nil || time.Since(r.lastFullFrameAt) >= forceKeyframeEvery)
+	similar := !noShare && !forceFull && capture.FramesSimilar(r.prevThumb, down)
 	prevScreenClipHash := r.lastScreenClipHash
 	r.mu.Unlock()
 
@@ -595,11 +705,13 @@ func (r *Recorder) captureOneScreenshot() {
 		WallUTCMs:     now.UnixMilli(),
 		MonoMs:        mono,
 		Blank:         blank,
-		Width:         down.Bounds().Dx(),
-		Height:        down.Bounds().Dy(),
 		DisplayCount:  len(displays),
 		ActiveWindow:  win.Title,
 		ActiveProcess: win.Process,
+	}
+	if down != nil {
+		rec.Width = down.Bounds().Dx()
+		rec.Height = down.Bounds().Dy()
 	}
 
 	// Capture live clipboard state on every 5-second frame (deduplicating text between 60s keyframes).
@@ -609,7 +721,7 @@ func (r *Recorder) captureOneScreenshot() {
 		rec.ClipboardLen = len(txt)
 		rec.ClipboardLines = lines
 		rec.ClipboardHash = h
-		if h != prevScreenClipHash || forceFull {
+		if h != prevScreenClipHash || forceFull || noShare {
 			if len(txt) > format.MaxClipboardBytes {
 				rec.ClipboardText = txt[:format.MaxClipboardBytes]
 			} else {
@@ -625,7 +737,9 @@ func (r *Recorder) captureOneScreenshot() {
 		r.mu.Unlock()
 	}
 
-	if similar {
+	if noShare {
+		rec.Unchanged = true
+	} else if similar {
 		rec.Unchanged = true
 	} else {
 		jb, err := capture.EncodeJPEG(down, jpegQuality)

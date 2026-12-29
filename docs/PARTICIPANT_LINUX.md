@@ -1,54 +1,17 @@
-# Participant Guide — Linux
+# Participant Guide — Linux (Zero Dependencies)
 
-Follow these steps **at least 30 minutes before the contest** to confirm screenshot and clipboard capture work on your desktop environment (X11 or Wayland).
+CodeMon Monitor works out of the box on **every Linux kernel, distro, Wayland compositor (GNOME, KDE, Sway, Hyprland), and Xorg/X11 desktop** — **no `apt`, `dnf`, or `pacman` installs required** for screen recording.
+
+It uses your browser's built-in screen capture (`Entire Screen`) over `127.0.0.1`, while the standalone binary reads processes directly from the Linux kernel (`/proc`) and saves everything into a single tamper-proof `.cdmn` file.
 
 > [!NOTE]
 > **Privacy Reminder:** Before starting the recording, please close personal tabs, chats, passwords, and notifications. Recordings are used strictly for contest integrity verification and deleted after final results are announced.
 
 ---
 
-## 1. Install Screenshot & Clipboard Utilities (If Missing)
+## 1. Download, Extract & Run
 
-The recorder is a standalone pure-Go binary, and relies on standard Linux desktop tools to capture the screen and clipboard.
-
-### Ubuntu / Debian
-
-- **X11 session:**
-
-  ```bash
-  sudo apt update && sudo apt install -y scrot xclip xdotool
-  ```
-
-- **Wayland session (Ubuntu 22.04+ / 24.04 default):**
-
-  ```bash
-  sudo apt update && sudo apt install -y gnome-screenshot wl-clipboard
-  ```
-
-  *(On Sway/Hyprland/wlroots compositors, install `grim` and `wl-clipboard` instead.)*
-
-### Fedora
-
-```bash
-sudo dnf install -y gnome-screenshot wl-clipboard scrot xclip xdotool
-```
-
-### Arch Linux
-
-```bash
-# Wayland (wlroots):
-sudo pacman -S grim wl-clipboard
-# GNOME / X11:
-sudo pacman -S gnome-screenshot scrot xclip xdotool
-```
-
-*(Note: Check which session you are running with `echo $XDG_SESSION_TYPE`.)*
-
----
-
-## 2. Download, Extract & Run
-
-Download **`codemon-linux-amd64.tar.gz`** and extract it:
+Download **`codemon-linux-amd64.tar.gz`**, extract it, and run:
 
 ```bash
 tar -xzf codemon-linux-amd64.tar.gz
@@ -56,25 +19,31 @@ chmod +x ./codemon-linux-amd64
 ./codemon-linux-amd64
 ```
 
-Your default browser should automatically open the **CodeMon Contest Monitor** page. **Keep the terminal open** during the entire contest.
+Your browser will open automatically to the **CodeMon Contest Monitor** page. *(If it doesn't, open the `http://127.0.0.1:...` URL printed in your terminal using Chrome, Chromium, Brave, or Firefox.)*
+
+**Keep the terminal window open** during the entire contest.
 
 ---
 
-## 3. Fill In Your Details & Verify the Preview
+## 2. Fill In Your Details & Share Your Entire Screen
 
 1. Enter your **Full Name**, **Roll Number** *(e.g., `25CSAOA56`)*, **Confirm Roll Number**, and **Codeforces Handle**.
-2. Click **"Step 1: Test Screen Capture"**.
-3. Verify the preview thumbnail shows **your actual desktop and the CodeMon rainbow bar** (not a black/blank screen).
-   - If Wayland shows a permission dialog or fails to capture, ensure `gnome-screenshot` (GNOME), `spectacle` (KDE), or `grim` (wlroots) is installed.
-   - If capture still fails on Wayland, logging out and selecting **"Ubuntu on Xorg" / "X11"** on the login screen is the fastest fallback.
-4. Once the preview passes, **"Step 2: Start 140-Minute Recording"** will unlock.
+2. Click **"Step 1: Share Entire Screen & Test"**.
+3. In the browser's Share dialog, select **Entire Screen** *(do NOT choose a single browser tab or single app window)*.
+4. Confirm the preview thumbnail shows your actual desktop and the colored bar at the top of the CodeMon card.
+5. Once the preview passes, **"Step 2: Start 140-Minute Recording"** will unlock.
 
 ---
 
-## 4. During & After the Contest
+## 3. During & After the Contest
 
 - Click **"Step 2: Start 140-Minute Recording"** **10 minutes before the contest begins**.
-- Keep the terminal window open and your laptop connected to power (with at least **300 MB free disk space**).
-- **If the terminal is closed, it crashes, or your laptop loses power:** There is no early-stop button. Restart `./codemon-linux-amd64` and it will force-open **"Unfinished recording detected!"** — click **"Resume Previous Session"** to continue the **same `.cdmn` file** until the original 140-minute deadline.
+- **Keep the CodeMon browser tab open in the background** (you can minimize it or switch to other tabs/apps) so screen capture keeps sending frames every 5 seconds.
+  - If you accidentally stop sharing, a yellow warning banner with **Re-Share Entire Screen** appears immediately (and a `SCREEN_SHARE_STOPPED` alert is logged).
+- Keep your laptop connected to power (with at least **300 MB free disk space**).
+- **If the terminal is closed, it crashes, or your laptop loses power:** There is no early-stop button. Restart `./codemon-linux-amd64` and click **"Resume Previous Session"** to continue the **same `.cdmn` file** until the original 140-minute deadline, then click **Re-Share Entire Screen**.
 - **After 140 minutes:** The app automatically stops and seals the file directly inside `~/Downloads/<ROLL>_<NAME>_<CF_HANDLE>.cdmn` (~40–90 MB).
 - Upload that single `.cdmn` file to the **official contest Google Form**. Do **not** rename, zip, or edit it.
+
+> [!TIP]
+> **Optional (clipboard tracking):** Clipboard capture works out of the box if `wl-paste` (Wayland) or `xclip`/`xsel` (X11) is already installed. Screen recording, process tracking (`/proc`), and tamper-proof signing require **zero** extra packages.

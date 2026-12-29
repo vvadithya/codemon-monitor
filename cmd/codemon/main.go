@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -96,6 +97,55 @@ func main() {
 		writeJSON(w, http.StatusOK, resp)
 	})
 
+	// Zero-dependency Linux screen capture endpoint (frames come from browser getDisplayMedia).
+	mux.HandleFunc("/api/push-frame", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 8<<20) // 8 MiB max JPEG
+		body, err := io.ReadAll(r.Body)
+		if err != nil || len(body) == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Empty or oversized image frame."})
+			return
+		}
+		res, err := rec.SubmitBrowserFrame(body)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		resp := map[string]any{
+			"ok":            res.OK,
+			"is_blank":      res.IsBlank,
+			"width":         res.Width,
+			"height":        res.Height,
+			"display_count": res.DisplayCount,
+			"active_window": res.ActiveWindow,
+			"free_disk_mb":  res.FreeDiskMB,
+			"hint":          res.Hint,
+		}
+		if len(res.JPEGBytes) > 0 {
+			resp["preview_data_url"] = "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(res.JPEGBytes)
+		}
+		writeJSON(w, http.StatusOK, resp)
+	})
+
+	mux.HandleFunc("/api/tamper-alert", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
+			return
+		}
+		var req struct {
+			Reason string `json:"reason"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid payload"})
+			return
+		}
+		rec.RecordTamperAlert(req.Reason)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	})
+
 	mux.HandleFunc("/api/start", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "POST required"})
@@ -169,6 +219,7 @@ func main() {
 	fmt.Println("  CodeMon Monitor is running")
 	fmt.Printf("  UI URL: %s\n", url)
 	fmt.Printf("  Output folder: %s\n", outDir)
+	fmt.Printf("  If your browser did not open, visit: %s\n", url)
 	fmt.Println("  Keep this window open during the contest.")
 	fmt.Println("==========================================")
 
@@ -199,7 +250,14 @@ func openBrowser(url string) {
 	case "darwin":
 		cmd = exec.Command("open", url)
 	default:
-		cmd = exec.Command("xdg-open", url)
+		for _, bin := range []string{"xdg-open", "sensible-browser", "google-chrome", "chromium", "chromium-browser", "brave-browser", "firefox"} {
+			if _, err := exec.LookPath(bin); err == nil {
+				cmd = exec.Command(bin, url)
+				break
+			}
+		}
 	}
-	_ = cmd.Start()
+	if cmd != nil {
+		_ = cmd.Start()
+	}
 }
