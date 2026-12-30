@@ -259,7 +259,7 @@ func permissionHint() string {
 	case "darwin":
 		return "Open System Settings -> Privacy & Security -> Screen & System Audio Recording, enable Terminal (or this app), QUIT and REOPEN it, then click Test Screen Capture again."
 	case "linux":
-		return "Ensure grim (Wayland) or scrot / gnome-screenshot / spectacle (X11) is installed and permitted to capture your desktop."
+		return "In the browser UI, click 'Step 1: Share Entire Screen & Test' and choose Entire Screen (or run on an Xorg/wlroots session in --cli mode). No extra packages need to be installed."
 	default:
 		return "Make sure your display is unlocked and not asleep, then try again."
 	}
