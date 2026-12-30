@@ -5,17 +5,16 @@ package capture
 import (
 	"fmt"
 	"image"
-	"image/draw"
-	_ "image/jpeg"
-	_ "image/png"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"syscall"
 )
+
+// Pure-Go Linux capture layer — ZERO external CLI utilities (no xclip, xsel, wl-paste,
+// xdotool, scrot, grim, gnome-screenshot, spectacle, maim, or import).
 
 // InitPlatform is a no-op on Linux.
 func InitPlatform() {}
@@ -24,77 +23,13 @@ func isWayland() bool {
 	return os.Getenv("WAYLAND_DISPLAY") != ""
 }
 
-// CaptureScreen tries available Wayland/X11 screenshot tools and decodes the image.
+// CaptureScreen captures via pure-Go X11 GetImage when running on Xorg/X11.
+// On Wayland, Browser Screen Capture (getDisplayMedia) is used as the primary path.
 func CaptureScreen() (*image.RGBA, []DisplayInfo, error) {
-	tmpDir, err := os.MkdirTemp("", "codemon-cap-*")
-	if err != nil {
-		return nil, nil, err
-	}
-	defer os.RemoveAll(tmpDir)
-
-	outPath := filepath.Join(tmpDir, "screen.png")
-
-	type candidate struct {
-		bin  string
-		args []string
-	}
-	var candidates []candidate
 	if isWayland() {
-		candidates = []candidate{
-			{"grim", []string{outPath}},
-			{"gnome-screenshot", []string{"-f", outPath}},
-			{"spectacle", []string{"-b", "-n", "-o", outPath}},
-			{"xfce4-screenshooter", []string{"-f", "-s", outPath}},
-			{"maim", []string{outPath}},
-			{"scrot", []string{outPath}},
-			{"import", []string{"-window", "root", outPath}},
-		}
-	} else {
-		candidates = []candidate{
-			{"scrot", []string{outPath}},
-			{"maim", []string{outPath}},
-			{"xfce4-screenshooter", []string{"-f", "-s", outPath}},
-			{"import", []string{"-window", "root", outPath}},
-			{"gnome-screenshot", []string{"-f", outPath}},
-			{"spectacle", []string{"-b", "-n", "-o", outPath}},
-			{"grim", []string{outPath}},
-		}
+		return nil, nil, fmt.Errorf("Wayland uses built-in browser screen sharing (Entire Screen)")
 	}
-
-	var tried []string
-	for _, c := range candidates {
-		if _, err := exec.LookPath(c.bin); err != nil {
-			continue
-		}
-		tried = append(tried, c.bin)
-		_ = os.Remove(outPath)
-		if err := exec.Command(c.bin, c.args...).Run(); err != nil {
-			continue
-		}
-		st, err := os.Stat(outPath)
-		if err != nil || st.Size() == 0 {
-			continue
-		}
-		f, err := os.Open(outPath)
-		if err != nil {
-			continue
-		}
-		img, _, err := image.Decode(f)
-		f.Close()
-		if err != nil {
-			continue
-		}
-		b := img.Bounds()
-		rgba := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-		draw.Draw(rgba, rgba.Bounds(), img, b.Min, draw.Src)
-		displays := []DisplayInfo{{Index: 1, X: 0, Y: 0, Width: b.Dx(), Height: b.Dy()}}
-		return rgba, displays, nil
-	}
-
-	if len(tried) == 0 {
-		return nil, nil, fmt.Errorf("no screenshot tool found; install grim (Wayland), gnome-screenshot, spectacle, or scrot (X11)")
-	}
-	return nil, nil, fmt.Errorf("screenshot capture failed using %v (check Wayland/X11 session permissions)", tried)
+	return x11CaptureScreen()
 }
 
 // ListDisplays returns basic display info derived from a capture.
@@ -106,27 +41,12 @@ func ListDisplays() []DisplayInfo {
 	return displays
 }
 
-// GetActiveWindow uses xdotool on X11 and gracefully returns empty on Wayland.
+// GetActiveWindow uses pure-Go X11 _NET_ACTIVE_WINDOW / _NET_WM_NAME / _NET_WM_PID.
 func GetActiveWindow() WindowInfo {
-	var info WindowInfo
 	if os.Getenv("DISPLAY") == "" {
-		return info
+		return WindowInfo{}
 	}
-	if _, err := exec.LookPath("xdotool"); err != nil {
-		return info
-	}
-	out, err := exec.Command("xdotool", "getactivewindow", "getwindowname").Output()
-	if err == nil {
-		info.Title = strings.TrimSpace(string(out))
-	}
-	pidOut, err := exec.Command("xdotool", "getactivewindow", "getwindowpid").Output()
-	if err == nil {
-		pid := strings.TrimSpace(string(pidOut))
-		if comm, err := os.ReadFile(filepath.Join("/proc", pid, "comm")); err == nil {
-			info.Process = strings.TrimSpace(string(comm))
-		}
-	}
-	return info
+	return x11GetActiveWindow()
 }
 
 // ListProcesses reads /proc/[pid]/comm directly in pure Go.
@@ -160,26 +80,18 @@ func ListProcesses() []string {
 	return out
 }
 
-// GetClipboardText reads the clipboard via wl-paste (Wayland) or xclip/xsel (X11).
+// GetClipboardText reads the clipboard natively in pure Go:
+//   - Wayland: ext_data_control_manager_v1 / zwlr_data_control_manager_v1 over Unix socket
+//   - X11/XWayland: X11 ConvertSelection / GetProperty via github.com/jezek/xgb
 func GetClipboardText() (string, bool) {
 	if isWayland() {
-		if _, err := exec.LookPath("wl-paste"); err == nil {
-			out, err := exec.Command("wl-paste", "--no-newline").Output()
-			if err == nil {
-				return string(out), true
-			}
+		if txt, ok := wlGetClipboardText(); ok {
+			return txt, true
 		}
 	}
-	if _, err := exec.LookPath("xclip"); err == nil {
-		out, err := exec.Command("xclip", "-o", "-selection", "clipboard").Output()
-		if err == nil {
-			return string(out), true
-		}
-	}
-	if _, err := exec.LookPath("xsel"); err == nil {
-		out, err := exec.Command("xsel", "-ob").Output()
-		if err == nil {
-			return string(out), true
+	if os.Getenv("DISPLAY") != "" {
+		if txt, ok := x11GetClipboardText(); ok {
+			return txt, true
 		}
 	}
 	return "", false

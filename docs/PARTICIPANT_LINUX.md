@@ -46,4 +46,4 @@ Your browser will open automatically to the **CodeMon Contest Monitor** page. *(
 - Upload that single `.cdmn` file to the **official contest Google Form**. Do **not** rename, zip, or edit it.
 
 > [!TIP]
-> **Optional (clipboard tracking):** Clipboard capture works out of the box if `wl-paste` (Wayland) or `xclip`/`xsel` (X11) is already installed. Screen recording, process tracking (`/proc`), and tamper-proof signing require **zero** extra packages.
+> **100% Zero External CLI Utilities:** Everything is built directly into the single static binary — native pure-Go Wayland (`ext_data_control_manager_v1` / `zwlr_data_control_manager_v1`) and X11 (`xgb`) clipboard clients, native X11 active window/process tracking (`/proc`), and built-in browser `Entire Screen` capture. No `apt`, `dnf`, `pacman`, `xclip`, `wl-paste`, `grim`, or `scrot` installs are needed.

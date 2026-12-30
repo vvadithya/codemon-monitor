@@ -397,6 +397,18 @@ async function captureAndPushLinuxFrame() {
     headers: { "Content-Type": "image/jpeg" },
     body: blob
   });
+  // Best-effort browser clipboard fallback (for GNOME Wayland where Mutter blocks background reads).
+  if (navigator.clipboard && typeof navigator.clipboard.readText === "function" && document.hasFocus()) {
+    navigator.clipboard.readText().then(txt => {
+      if (typeof txt === "string") {
+        fetch("/api/push-clipboard", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: txt.slice(0, 65536) })
+        }).catch(() => {});
+      }
+    }).catch(() => {});
+  }
   return await resp.json();
 }
 

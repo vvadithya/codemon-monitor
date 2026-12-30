@@ -113,9 +113,11 @@ type Recorder struct {
 	exeMissingLogged   bool
 	browserFrameImg    *image.RGBA
 	browserFrameJPEG   []byte
-	browserFrameW      int
-	browserFrameH      int
-	browserFrameAt     time.Time
+	browserFrameW        int
+	browserFrameH        int
+	browserFrameAt       time.Time
+	browserClipboardText string
+	browserClipboardOK   bool
 }
 
 // New creates a new Recorder writing .cdmn files into outputDir.
@@ -606,6 +608,28 @@ func (r *Recorder) RecordTamperAlert(reason string) {
 	})
 }
 
+// SubmitBrowserClipboard stores the latest clipboard text reported by the browser UI
+// (used as a fallback on GNOME Wayland where the compositor restricts background reads).
+func (r *Recorder) SubmitBrowserClipboard(text string) {
+	if len(text) > format.MaxClipboardBytes {
+		text = text[:format.MaxClipboardBytes]
+	}
+	r.mu.Lock()
+	r.browserClipboardText = text
+	r.browserClipboardOK = true
+	r.mu.Unlock()
+}
+
+func (r *Recorder) readClipboard() (string, bool) {
+	if txt, ok := capture.GetClipboardText(); ok {
+		return txt, true
+	}
+	r.mu.Lock()
+	txt, ok := r.browserClipboardText, r.browserClipboardOK
+	r.mu.Unlock()
+	return txt, ok
+}
+
 func (r *Recorder) captureOneScreenshot() {
 	now := time.Now().UTC()
 	r.mu.Lock()
@@ -715,7 +739,7 @@ func (r *Recorder) captureOneScreenshot() {
 	}
 
 	// Capture live clipboard state on every 5-second frame (deduplicating text between 60s keyframes).
-	if txt, ok := capture.GetClipboardText(); ok && txt != "" {
+	if txt, ok := r.readClipboard(); ok && txt != "" {
 		h := format.HashStringSHA256(txt)
 		lines := strings.Count(txt, "\n") + 1
 		rec.ClipboardLen = len(txt)
@@ -785,7 +809,7 @@ func (r *Recorder) clipboardLoop(ctx context.Context) {
 }
 
 func (r *Recorder) pollClipboard() {
-	txt, ok := capture.GetClipboardText()
+	txt, ok := r.readClipboard()
 	if !ok || txt == "" {
 		return
 	}
