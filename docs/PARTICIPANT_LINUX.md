@@ -46,4 +46,7 @@ Your browser will open automatically to the **CodeMon Contest Monitor** page. *(
 - Upload that single `.cdmn` file to the **official contest Google Form**. Do **not** rename, zip, or edit it.
 
 > [!TIP]
+> **No Browser? Terminal Mode (`--cli`):** If no web browser is installed, CodeMon **automatically falls back to interactive Terminal Mode** (or launch directly with `./codemon-linux-amd64 --cli`). Pure-Go capture works browserlessly on **wlroots Wayland** (`zwlr_screencopy_manager_v1`: Sway, Hyprland, River, Wayfire), **Xorg/X11** (`xgb` `GetImage`), and the Linux kernel framebuffer (`/dev/fb0`). *(Note: GNOME Mutter requires a browser for Wayland screen sharing.)*
+
+> [!TIP]
 > **100% Zero External CLI Utilities:** Everything is built directly into the single static binary — native pure-Go Wayland (`ext_data_control_manager_v1` / `zwlr_data_control_manager_v1`) and X11 (`xgb`) clipboard clients, native X11 active window/process tracking (`/proc`), and built-in browser `Entire Screen` capture. No `apt`, `dnf`, `pacman`, `xclip`, `wl-paste`, `grim`, or `scrot` installs are needed.

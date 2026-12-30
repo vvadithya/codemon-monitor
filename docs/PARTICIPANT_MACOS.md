@@ -42,6 +42,8 @@ chmod +x ./codemon-darwin-amd64
 
 *(GUI fallback if you prefer: try opening the file once → open **System Settings → Privacy & Security** → scroll down → click **"Open Anyway"**.)*
 
+*(No browser? Pass `--cli` when launching — e.g., `./codemon-darwin-arm64 --cli` — to run entirely in Terminal.)*
+
 ---
 
 ## 3. Grant Screen Recording Permission (Required!)

@@ -7,7 +7,7 @@ An offline, cross-platform proctoring and post-contest review suite built for 14
 - **Tamper-Proof Custom Format (`CDMN\x02` `.cdmn`):** Append-only, `fsync`'d every frame, encrypted with **AES-256-GCM**, chained with **SHA-256**, and **signed per-frame with Ed25519** (sealed files are also locked read-only `0444`). Even an admin with `codemon-admin.exe` + `.contest-key` can **only view** — never modify or re-sign — any recording.
 - **Crash & Power-Loss Resilient:** If the console window is closed, the app crashes, or a laptop loses power, restarting automatically forces resuming the unfinished `.cdmn` file inside the **same file** until the original 140-minute deadline (no early-stop button, and two `.cdmn` files cannot be combined).
 - **Lightweight Storage:** Downscaled JPEG (`1280px` max width, quality `55`) of all monitors with idle-frame deduplication — typically **40–90 MB** for 140 minutes, saved directly to the participant's **`Downloads`** folder.
-- **Minimal Local Web GUI:** Simple browser-based UI with **Name**, **Roll Number (confirmed)**, **Codeforces Handle**, a mandatory **live screenshot preview test**, a `02:20:00` countdown timer, and strict **140-minute auto-stop**.
+- **Minimal Local Web GUI + Built-In `--cli` Terminal Mode:** Simple browser-based UI with **Name**, **Roll Number (confirmed)**, **Codeforces Handle**, a mandatory **live screenshot preview test**, a `02:20:00` countdown timer, and strict **140-minute auto-stop**. If a participant has **no browser installed**, CodeMon automatically switches to interactive Terminal Mode (`--cli`).
 
 ---
 

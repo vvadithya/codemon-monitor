@@ -23,13 +23,28 @@ func isWayland() bool {
 	return os.Getenv("WAYLAND_DISPLAY") != ""
 }
 
-// CaptureScreen captures via pure-Go X11 GetImage when running on Xorg/X11.
-// On Wayland, Browser Screen Capture (getDisplayMedia) is used as the primary path.
+// CaptureScreen tries pure-Go browserless Linux capture backends in order (zero os/exec):
+//  1. Wayland zwlr_screencopy_manager_v1 (Sway, Hyprland, wlroots)
+//  2. X11/Xorg pure-Go xgb GetImage
+//  3. Linux kernel framebuffer /dev/fb0
+//
+// On GNOME Wayland without a browser, returns a descriptive error (browser Entire Screen
+// sharing remains primary whenever a browser is available).
 func CaptureScreen() (*image.RGBA, []DisplayInfo, error) {
 	if isWayland() {
-		return nil, nil, fmt.Errorf("Wayland uses built-in browser screen sharing (Entire Screen)")
+		if img, d, err := wlCaptureScreen(); err == nil {
+			return img, d, nil
+		}
 	}
-	return x11CaptureScreen()
+	if os.Getenv("DISPLAY") != "" {
+		if img, d, err := x11CaptureScreen(); err == nil {
+			return img, d, nil
+		}
+	}
+	if img, d, err := fbCaptureScreen(); err == nil {
+		return img, d, nil
+	}
+	return nil, nil, fmt.Errorf("no browserless screen capture backend available (GNOME Wayland requires a browser for Entire Screen share, or switch to Xorg/wlroots)")
 }
 
 // ListDisplays returns basic display info derived from a capture.

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -26,6 +28,9 @@ import (
 var webFS embed.FS
 
 func main() {
+	cliMode := flag.Bool("cli", false, "Run in terminal-only mode without requiring a web browser")
+	flag.Parse()
+
 	capture.InitPlatform()
 	outDir := recorder.DefaultOutputDir()
 	lockDir := os.TempDir()
@@ -239,16 +244,122 @@ func main() {
 	fmt.Println("  Keep this window open during the contest.")
 	fmt.Println("==========================================")
 
-	if os.Getenv("CODEMON_NO_BROWSER") == "" {
-		go func() {
-			time.Sleep(250 * time.Millisecond)
-			openBrowser(url)
-		}()
+	go func() {
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("Server error: %v", err)
+		}
+	}()
+
+	useCLI := *cliMode
+	if !useCLI && os.Getenv("CODEMON_NO_BROWSER") == "" {
+		time.Sleep(250 * time.Millisecond)
+		if !openBrowser(url) {
+			fmt.Println("No web browser detected — switching automatically to Terminal Mode (--cli).")
+			useCLI = true
+		}
 	}
 
-	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("Server error: %v", err)
+	if useCLI {
+		runInteractiveCLI(rec)
+		lck.Release()
+		_ = srv.Close()
+		return
 	}
+
+	select {}
+}
+
+func runInteractiveCLI(rec *recorder.Recorder) {
+	scanner := bufio.NewScanner(os.Stdin)
+	promptLine := func(label string) string {
+		for {
+			fmt.Print(label)
+			if !scanner.Scan() {
+				os.Exit(1)
+			}
+			val := strings.TrimSpace(scanner.Text())
+			if val != "" {
+				return val
+			}
+			fmt.Println("  (This field is required.)")
+		}
+	}
+
+	if unf := rec.FindUnfinishedSession(); unf != nil {
+		fmt.Println("\n[!] Unfinished recording detected:")
+		fmt.Printf("    File:      %s\n", unf.Filename)
+		fmt.Printf("    Records:   %d\n", unf.FrameCount)
+		fmt.Printf("    Remaining: %s\n", fmtDuration(unf.RemainingSec))
+		fmt.Print("Press Enter to RESUME this exact session... ")
+		scanner.Scan()
+		if err := rec.Resume(unf.Path); err != nil {
+			log.Fatalf("Failed to resume session: %v", err)
+		}
+	} else {
+		fmt.Println("\n--- Terminal Mode Setup (No Browser Required) ---")
+		name := promptLine("Full Name: ")
+		roll := promptLine("Roll Number (e.g. 25CSAOA56): ")
+		for {
+			confirm := promptLine("Confirm Roll Number: ")
+			if strings.EqualFold(roll, confirm) {
+				break
+			}
+			fmt.Println("  Roll numbers do not match. Please try again.")
+		}
+		cf := promptLine("Codeforces Handle: ")
+
+		fmt.Println("Running screen capture self-test...")
+		st := rec.SelfTest()
+		if st.OK {
+			fmt.Printf("Screen check OK (%dx%d, %d display(s))\n", st.Width, st.Height, st.DisplayCount)
+		} else {
+			msg := st.Error
+			if msg == "" {
+				msg = "captured frame appeared blank"
+			}
+			fmt.Printf("WARNING: %s\n", msg)
+			if st.Hint != "" {
+				fmt.Printf("Hint: %s\n", st.Hint)
+			}
+			fmt.Print("Press Enter to start recording anyway (or Ctrl+C to abort and fix): ")
+			scanner.Scan()
+		}
+
+		if err := rec.Start(name, roll, cf); err != nil {
+			log.Fatalf("Failed to start recording: %v", err)
+		}
+	}
+
+	fmt.Println("\nRecording started! Keep this terminal open until the timer completes.")
+	for {
+		st := rec.Status()
+		if st.State == recorder.StateCompleted {
+			fmt.Println("\n==========================================")
+			fmt.Println("  RECORDING COMPLETE — READY TO UPLOAD")
+			fmt.Printf("  File:    %s\n", st.OutputPath)
+			fmt.Printf("  Records: %d\n", st.FrameCount)
+			fmt.Printf("  Size:    %.2f MB\n", float64(st.FileSizeBytes)/(1024*1024))
+			fmt.Println("==========================================")
+			return
+		}
+		fmt.Printf("\r[RECORDING] %s left | %d records | %.2f MB | %s   ",
+			fmtDuration(st.RemainingSec),
+			st.FrameCount,
+			float64(st.FileSizeBytes)/(1024*1024),
+			st.Filename,
+		)
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func fmtDuration(sec int64) string {
+	if sec < 0 {
+		sec = 0
+	}
+	h := sec / 3600
+	m := (sec % 3600) / 60
+	s := sec % 60
+	return fmt.Sprintf("%02d:%02d:%02d", h, m, s)
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -258,7 +369,7 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
-func openBrowser(url string) {
+func openBrowser(url string) bool {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
@@ -273,7 +384,8 @@ func openBrowser(url string) {
 			}
 		}
 	}
-	if cmd != nil {
-		_ = cmd.Start()
+	if cmd == nil {
+		return false
 	}
+	return cmd.Start() == nil
 }

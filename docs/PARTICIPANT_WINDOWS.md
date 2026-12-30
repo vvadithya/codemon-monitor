@@ -33,6 +33,8 @@ Because the tool is newly compiled for this contest and does not have a paid com
 
 A small console window will open and your default web browser will automatically open the **CodeMon Contest Monitor** page. **Do NOT close the console window during the contest.**
 
+*(No browser? Run `.\codemon-windows-amd64.exe --cli` from PowerShell/CMD to enter your details directly in the terminal — everything records identically.)*
+
 ---
 
 ## 3. Fill In Your Details & Test Your Screen
