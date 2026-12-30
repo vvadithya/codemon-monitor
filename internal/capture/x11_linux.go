@@ -107,25 +107,13 @@ func x11GetClipboardText() (string, bool) {
 	)
 	defer xproto.DestroyWindow(conn, wid)
 
-	// Try UTF8_STRING first, then fall back to STRING.
-	for _, target := range []xproto.Atom{utf8Atom, xproto.AtomString} {
-		if txt, ok := x11FetchSelection(conn, wid, clipAtom, target, propAtom, incrAtom); ok {
-			return txt, true
-		}
-	}
-	return "", false
-}
-
-func x11FetchSelection(conn *xgb.Conn, wid xproto.Window, selection, target, prop, incrAtom xproto.Atom) (string, bool) {
-	if err := xproto.ConvertSelectionChecked(conn, wid, selection, target, prop, xproto.TimeCurrentTime).Check(); err != nil {
-		return "", false
-	}
-
-	// Poll events asynchronously with a bounded timeout.
-	evCh := make(chan xgb.Event, 8)
-	doneCh := make(chan struct{})
+	// Spawn a single event reader goroutine for the lifetime of this connection
+	// so fallback attempts never compete on conn.WaitForEvent().
+	evCh := make(chan xgb.Event, 16)
+	stopCh := make(chan struct{})
+	defer close(stopCh)
 	go func() {
-		defer close(doneCh)
+		defer close(evCh)
 		for {
 			ev, err := conn.WaitForEvent()
 			if err != nil || ev == nil {
@@ -133,11 +121,25 @@ func x11FetchSelection(conn *xgb.Conn, wid xproto.Window, selection, target, pro
 			}
 			select {
 			case evCh <- ev:
-			default:
+			case <-stopCh:
 				return
 			}
 		}
 	}()
+
+	// Try UTF8_STRING first, then fall back to STRING.
+	for _, target := range []xproto.Atom{utf8Atom, xproto.AtomString} {
+		if txt, ok := x11FetchSelection(conn, wid, clipAtom, target, propAtom, incrAtom, evCh); ok {
+			return txt, true
+		}
+	}
+	return "", false
+}
+
+func x11FetchSelection(conn *xgb.Conn, wid xproto.Window, selection, target, prop, incrAtom xproto.Atom, evCh <-chan xgb.Event) (string, bool) {
+	if err := xproto.ConvertSelectionChecked(conn, wid, selection, target, prop, xproto.TimeCurrentTime).Check(); err != nil {
+		return "", false
+	}
 
 	deadline := time.NewTimer(250 * time.Millisecond)
 	defer deadline.Stop()
@@ -149,7 +151,7 @@ func x11FetchSelection(conn *xgb.Conn, wid xproto.Window, selection, target, pro
 			if !ok {
 				return "", false
 			}
-			if sn, ok := ev.(xproto.SelectionNotifyEvent); ok && sn.Requestor == wid {
+			if sn, ok := ev.(xproto.SelectionNotifyEvent); ok && sn.Requestor == wid && (sn.Target == target || sn.Target == 0) {
 				if sn.Property == xproto.AtomNone {
 					return "", false
 				}

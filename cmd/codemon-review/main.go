@@ -566,19 +566,53 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 			return
 		}
 
+		type logBuildResult struct {
+			logText string
+			audit   *format.AuditResult
+			err     error
+		}
+		built := make([]logBuildResult, len(files))
+		workers := runtime.NumCPU()
+		if workers > 8 {
+			workers = 8
+		}
+		if workers < 1 {
+			workers = 1
+		}
+		if workers > len(files) {
+			workers = len(files)
+		}
+		jobs := make(chan int, len(files))
+		for i := range files {
+			jobs <- i
+		}
+		close(jobs)
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for w := 0; w < workers; w++ {
+			go func() {
+				defer wg.Done()
+				for i := range jobs {
+					lt, au, err := format.BuildAILog(files[i].Audit.Path)
+					built[i] = logBuildResult{logText: lt, audit: au, err: err}
+				}
+			}()
+		}
+		wg.Wait()
+
 		var buf bytes.Buffer
 		zw := zip.NewWriter(&buf)
 		results := make([]*format.AuditResult, 0, len(files))
 		usedNames := make(map[string]int)
 
-		for _, sf := range files {
-			logText, audit, err := format.BuildAILog(sf.Audit.Path)
-			if err != nil {
+		for i, sf := range files {
+			b := built[i]
+			if b.err != nil {
 				results = append(results, sf.Audit)
 				continue
 			}
-			results = append(results, audit)
-			base := format.SanitizeToken(strings.TrimSuffix(audit.Filename, filepath.Ext(audit.Filename)))
+			results = append(results, b.audit)
+			base := format.SanitizeToken(strings.TrimSuffix(b.audit.Filename, filepath.Ext(b.audit.Filename)))
 			name := base + ".log"
 			if n := usedNames[name]; n > 0 {
 				name = fmt.Sprintf("%s_%d.log", base, n+1)
@@ -588,7 +622,7 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 			if err != nil {
 				continue
 			}
-			_, _ = zf.Write([]byte(logText))
+			_, _ = zf.Write([]byte(b.logText))
 		}
 
 		if ov, err := zw.Create("00_CONTEST_OVERVIEW.log"); err == nil {
@@ -660,7 +694,7 @@ func runAdminServer(initialFolder, autoSelectFile string) error {
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
+		WriteTimeout:      5 * time.Minute,
 		IdleTimeout:       60 * time.Second,
 	}
 
@@ -721,7 +755,7 @@ func (s *adminState) loadInspection(id int) (*cachedInspection, error) {
 	}
 
 	s.mu.Lock()
-	if len(s.cache) >= 6 {
+	if len(s.cache) >= 3 {
 		for _, old := range s.cache {
 			for _, jb := range old.jpegs {
 				for i := range jb {
@@ -767,20 +801,50 @@ func scanFolder(dir string) ([]scannedFile, scanSummary, error) {
 	}
 	sort.Strings(paths)
 
-	var files []scannedFile
-	sum := scanSummary{IgnoredNonCDMN: ignored}
-	for i, p := range paths {
-		res, err := format.AuditFile(p)
-		if err != nil {
-			res = &format.AuditResult{
-				Path:       p,
-				Filename:   filepath.Base(p),
-				ChainValid: false,
-				ChainError: err.Error(),
-				Flags:      []string{"READ_ERROR"},
-			}
+	files := make([]scannedFile, len(paths))
+	if len(paths) > 0 {
+		workers := runtime.NumCPU()
+		if workers > 8 {
+			workers = 8
 		}
-		files = append(files, scannedFile{ID: i, Audit: res})
+		if workers < 1 {
+			workers = 1
+		}
+		if workers > len(paths) {
+			workers = len(paths)
+		}
+		jobs := make(chan int, len(paths))
+		for i := range paths {
+			jobs <- i
+		}
+		close(jobs)
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for w := 0; w < workers; w++ {
+			go func() {
+				defer wg.Done()
+				for i := range jobs {
+					p := paths[i]
+					res, err := format.AuditFile(p)
+					if err != nil {
+						res = &format.AuditResult{
+							Path:       p,
+							Filename:   filepath.Base(p),
+							ChainValid: false,
+							ChainError: err.Error(),
+							Flags:      []string{"READ_ERROR"},
+						}
+					}
+					files[i] = scannedFile{ID: i, Audit: res}
+				}
+			}()
+		}
+		wg.Wait()
+	}
+
+	sum := scanSummary{IgnoredNonCDMN: ignored}
+	for _, sf := range files {
+		res := sf.Audit
 		sum.TotalFiles++
 		sum.TotalSizeBytes += res.FileSizeBytes
 		if res.ChainValid {

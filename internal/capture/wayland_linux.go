@@ -4,6 +4,7 @@ package capture
 
 import (
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -357,7 +358,7 @@ func wlReadMessages(conn net.Conn, pending []byte) ([]wlMsg, []byte, error) {
 		op := binary.LittleEndian.Uint16(pending[off+4 : off+6])
 		sz := int(binary.LittleEndian.Uint16(pending[off+6 : off+8]))
 		if sz < 8 {
-			break
+			return nil, nil, fmt.Errorf("corrupt wayland message size %d", sz)
 		}
 		if len(pending)-off < sz {
 			break

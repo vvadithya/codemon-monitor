@@ -7,6 +7,7 @@ import (
 	"image"
 	"path/filepath"
 	"sort"
+	"sync"
 	"syscall"
 	"unsafe"
 )
@@ -206,15 +207,13 @@ func CaptureScreen() (*image.RGBA, []DisplayInfo, error) {
 	return img, displays, nil
 }
 
-// ListDisplays enumerates all connected Windows monitors.
-func ListDisplays() []DisplayInfo {
-	var displays []DisplayInfo
-	idx := 0
-	cb := syscall.NewCallback(func(hMon uintptr, hdcMon uintptr, lprc uintptr, dwData uintptr) uintptr {
+var (
+	enumMonitorsMu       sync.Mutex
+	enumMonitorsOut      []DisplayInfo
+	enumMonitorsCallback = syscall.NewCallback(func(hMon uintptr, hdcMon uintptr, lprc uintptr, dwData uintptr) uintptr {
 		r := (*rect)(unsafe.Pointer(lprc))
-		idx++
-		displays = append(displays, DisplayInfo{
-			Index:  idx,
+		enumMonitorsOut = append(enumMonitorsOut, DisplayInfo{
+			Index:  len(enumMonitorsOut) + 1,
 			X:      int(r.Left),
 			Y:      int(r.Top),
 			Width:  int(r.Right - r.Left),
@@ -222,7 +221,18 @@ func ListDisplays() []DisplayInfo {
 		})
 		return 1
 	})
-	_, _, _ = procEnumDisplayMonitors.Call(0, 0, cb, 0)
+)
+
+// ListDisplays enumerates all connected Windows monitors.
+// Uses a single package-level callback to avoid exhausting Go's fixed 2,000-slot
+// Windows callback table over long recording sessions.
+func ListDisplays() []DisplayInfo {
+	enumMonitorsMu.Lock()
+	defer enumMonitorsMu.Unlock()
+	enumMonitorsOut = enumMonitorsOut[:0]
+	_, _, _ = procEnumDisplayMonitors.Call(0, 0, enumMonitorsCallback, 0)
+	displays := make([]DisplayInfo, len(enumMonitorsOut))
+	copy(displays, enumMonitorsOut)
 	return displays
 }
 
